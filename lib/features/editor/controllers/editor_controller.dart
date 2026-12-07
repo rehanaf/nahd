@@ -270,6 +270,7 @@ class EditorController extends ChangeNotifier {
     );
     controller.loaded = true;
     controller._syncPointModesFromFigure();
+    if (mode == EditorMode.animate) controller.normalizeTracks();
     // Opening a project starts at its most recent frame so the user sees the
     // latest pose instead of the first keyframe.
     if (mode == EditorMode.animate && controller._duration > 0) {
@@ -312,9 +313,18 @@ class EditorController extends ChangeNotifier {
     final times = figure.authoredFrameTimes();
     final anim = currentAnimation;
     if (anim != null) {
-      for (final track in anim.tracks) {
-        for (final kf in track.keyframes) {
-          times.add(kf.time.roundToDouble());
+      // Once any point track is dense, every integer frame is authored. Avoid
+      // walking every key of every track on each drag event.
+      final dense = anim.tracks.any((t) => t.keyframes.length >= totalFrames);
+      if (dense) {
+        for (var f = 0; f < totalFrames; f++) {
+          times.add(f.toDouble());
+        }
+      } else {
+        for (final track in anim.tracks) {
+          for (final kf in track.keyframes) {
+            times.add(kf.time.roundToDouble());
+          }
         }
       }
     }
@@ -383,10 +393,42 @@ class EditorController extends ChangeNotifier {
     forceUpdate();
   }
 
-  /// Records a point pose at [time] (defaults to [currentTime]) while
-  /// protecting later authored frames from leaking. The next authored frame
-  /// keeps its old value, and when there is a gap we also pin [T+1] so an
-  /// earlier edit does not ripple through untouched later frames.
+  /// Seeds [track] with an explicit key at every integer frame.
+  ///
+  /// A brand-new track starts from the rest pose; a legacy sparse track is
+  /// resampled from its current curve so its look is preserved. After this,
+  /// integer frames are authored and interpolation only runs at sub-frame
+  /// positions (t.25, t.5, ...) during playback.
+  void _fillTrackDense(PointTrack track, int pointIndex) {
+    final last = totalFrames - 1;
+    if (track.keyframes.isNotEmpty) {
+      for (var f = 0; f <= last; f++) {
+        final t = f.toDouble();
+        if (track.keyframes.any((kf) => (kf.time - t).abs() < 0.001)) {
+          continue;
+        }
+        final v = track.getValue(t, autoEasing);
+        if (v != null) track.addKeyframe(t, v.x, v.y);
+      }
+      return;
+    }
+    final Point2? base =
+        pointIndex >= 0 && pointIndex < (_savedPoints?.length ?? 0)
+        ? _savedPoints![pointIndex]
+        : (pointIndex >= 0 && pointIndex < figure.points.length)
+        ? figure.points[pointIndex]
+        : null;
+    if (base == null) return;
+    for (var f = 0; f <= last; f++) {
+      track.addKeyframe(f.toDouble(), base.x, base.y);
+    }
+  }
+
+  /// Records a point pose at [time] (defaults to [currentTime]).
+  ///
+  /// Every integer frame owns a key, so writing one frame can never change
+  /// another: editing frame t only replaces the key at t. The keys on t-1 and
+  /// t+1 still provide the sub-frame tween during playback.
   void recordPointPose(
     int pointIndex,
     double x,
@@ -397,115 +439,16 @@ class EditorController extends ChangeNotifier {
     if (!isAnimateMode) return;
     final anim = ensureAnimation();
     final t = (time ?? currentTime).roundToDouble();
-    final times = authoredTimes ?? authoredFrameTimes();
-    final track = anim.getTrack(pointIndex);
-    final tRound = t.roundToDouble();
-    // Seed frame 0 when this is the first keyframe for the track, so earlier
-    // frames keep the base pose instead of snapping to the new value.
-    if (tRound > 0) {
-      times.add(0.0);
-      final hasPrevKf =
-          track?.keyframes.any((kf) => kf.time < tRound - 0.0001) ?? false;
-      if (!hasPrevKf) {
-        final base =
-            (track?.getValue(0, autoEasing)) ??
-            ((pointIndex >= 0 &&
-                    _savedPoints != null &&
-                    pointIndex < _savedPoints!.length)
-                ? PointKeyframe(
-                    0,
-                    _savedPoints![pointIndex].x,
-                    _savedPoints![pointIndex].y,
-                  )
-                : (pointIndex >= 0 && pointIndex < figure.points.length)
-                ? PointKeyframe(
-                    0,
-                    figure.points[pointIndex].x,
-                    figure.points[pointIndex].y,
-                  )
-                : null);
-        if (base != null) {
-          anim.setPointPose(0, pointIndex, base.x, base.y);
-        }
-      }
+    if (t + 1 > duration) {
+      setDuration(t + 1);
+    } else if (t + 1 > anim.duration) {
+      anim.duration = t + 1;
     }
-    double? next;
-    for (final at in times) {
-      final rt = at.roundToDouble();
-      if (rt > tRound && (next == null || rt < next)) next = rt;
+    final track = anim.getOrCreateTrack(pointIndex);
+    if (track.keyframes.length < totalFrames) {
+      _fillTrackDense(track, pointIndex);
     }
-    // Protect previous boundary so interpolation before t keeps old shape.
-    double? prev;
-    for (final at in times) {
-      final rt = at.roundToDouble();
-      if (rt < tRound && (prev == null || rt > prev)) prev = rt;
-    }
-    if (prev != null) {
-      final tPrevCut = tRound - 0.001;
-      if (tPrevCut > prev) {
-        final hasPrevCut =
-            track?.keyframes.any((kf) => (kf.time - tPrevCut).abs() < 0.001) ??
-            false;
-        if (!hasPrevCut) {
-          final oldPrev = track?.getValue(tPrevCut, autoEasing);
-          if (oldPrev != null) {
-            anim.setPointPose(tPrevCut, pointIndex, oldPrev.x, oldPrev.y);
-          } else if (pointIndex >= 0 && pointIndex < figure.points.length) {
-            final p = figure.points[pointIndex];
-            anim.setPointPose(tPrevCut, pointIndex, p.x, p.y);
-          }
-        }
-      }
-    }
-
-    if (next != null) {
-      final hasNext =
-          track?.keyframes.any((kf) => (kf.time - next!).abs() < 0.001) ??
-          false;
-      if (!hasNext) {
-        final old = track?.getValue(next, autoEasing);
-        if (old != null) {
-          anim.setPointPose(next, pointIndex, old.x, old.y);
-        } else if (pointIndex >= 0 && pointIndex < figure.points.length) {
-          final p = figure.points[pointIndex];
-          anim.setPointPose(next, pointIndex, p.x, p.y);
-        }
-      }
-      // Pin just after t so interpolation does not bleed into later frames.
-      // Use +0.001: invisible to onion skin (poseAt uses 0.001 threshold) and
-      // small enough to avoid visible interpolation.
-      final tCut = tRound + 0.001;
-      if (tCut < next) {
-        final hasCut =
-            track?.keyframes.any((kf) => (kf.time - tCut).abs() < 0.001) ??
-            false;
-        if (!hasCut) {
-          final oldCut = track?.getValue(tCut, autoEasing);
-          if (oldCut != null) {
-            anim.setPointPose(tCut, pointIndex, oldCut.x, oldCut.y);
-          } else if (pointIndex >= 0 && pointIndex < figure.points.length) {
-            final p = figure.points[pointIndex];
-            anim.setPointPose(tCut, pointIndex, p.x, p.y);
-          }
-        }
-      }
-    }
-    anim.setPointPose(t, pointIndex, x, y);
-    final track2 = anim.getTrack(pointIndex);
-    if (track2 != null) {
-      final last = duration.floor();
-      for (var f = 0; f <= last; f++) {
-        final ft = f.toDouble();
-        if (track2.keyframes.any((kf) => (kf.time - ft).abs() < 0.001)) {
-          continue;
-        }
-        final val = track2.getValue(ft, autoEasing);
-        if (val != null) {
-          track2.addKeyframe(ft, val.x, val.y);
-        }
-      }
-    }
-    if (anim.duration > duration) setDuration(anim.duration);
+    track.addKeyframe(t, x, y);
   }
 
   /// Writes point positions at the current frame (used when a tool creates
@@ -1415,6 +1358,7 @@ class EditorController extends ChangeNotifier {
     } else if (currentAnimation != null) {
       currentAnimation!.duration = _duration;
     }
+    normalizeTracks();
     forceUpdate();
   }
 
@@ -1475,17 +1419,34 @@ class EditorController extends ChangeNotifier {
     }
     currentAnimation!.applyToFigure(figure, t, autoEasing);
     currentTime = t;
-    // Bake the visited frame so later edits elsewhere don't leak into it.
-    if (!isPlaying && isAnimateMode) {
-      final frame = t.roundToDouble();
-      for (final track in currentAnimation!.tracks) {
-        final i = track.pointIndex;
-        if (i < 0 || i >= figure.points.length) continue;
-        final p = figure.points[i];
-        track.addKeyframe(frame, p.x, p.y);
-      }
-    }
+    // Never write on scrub: integer frames are already authored, and the
+    // sub-frame pose here is derived from the neighbouring keys.
     notifyListeners();
+  }
+
+  /// One-time migration: resample every point track at integer frames and
+  /// drop the legacy `t±0.001` boundary pins. After this, integer frames are
+  /// authored and interpolation only fills sub-frame positions.
+  void normalizeTracks() {
+    final anim = currentAnimation;
+    if (anim == null) return;
+    if (duration <= 0 && anim.duration > 0) _duration = anim.duration;
+    final last = totalFrames - 1;
+    for (final track in anim.tracks) {
+      if (track.keyframes.isEmpty) continue;
+      final maxKey = track.keyframes.last.time.ceil();
+      final end = maxKey > last ? maxKey : last;
+      final samples = <PointKeyframe>[];
+      for (var f = 0; f <= end; f++) {
+        final v = track.getValue(f.toDouble(), autoEasing);
+        if (v == null) continue;
+        samples.add(PointKeyframe(f.toDouble(), v.x, v.y));
+      }
+      if (samples.isEmpty) continue;
+      track.keyframes
+        ..clear()
+        ..addAll(samples);
+    }
   }
 
   /// Bakes all point tracks and frame properties across the full duration so
@@ -1639,16 +1600,106 @@ class EditorController extends ChangeNotifier {
     applyPose();
   }
 
-  /// Removes the keyframes at [t] for all tracks (deletes the frame).
+  /// Removes the keyframes at [t] for all tracks (deletes the frame) and
+  /// shifts later keys down so every remaining integer frame keeps its key.
   void deleteFrame(double t) {
     final anim = currentAnimation;
     if (anim == null) return;
+    if (totalFrames <= 1) return;
+    final f = t.roundToDouble();
     for (final track in anim.tracks) {
-      track.removeKeyframe(t);
+      track.removeKeyframe(f);
+      for (final kf in track.keyframes) {
+        if (kf.time > f) kf.time -= 1;
+      }
     }
     anim.tracks.removeWhere((tr) => tr.keyframes.isEmpty);
+    _shiftFigureKeysAfter(f);
+    final next = duration - 1;
+    setDuration(next < 1 ? 1 : next);
+    if (currentTime > f) currentTime -= 1;
+    final maxT = duration - 1;
+    if (currentTime > maxT) currentTime = maxT < 0 ? 0 : maxT;
     forceUpdate();
     applyPose();
+  }
+
+  /// Removes figure-level keys at [frame] and shifts later ones down by one.
+  void _shiftFigureKeysAfter(double frame) {
+    void shift<T>(
+      List<T> track,
+      double Function(T) timeOf,
+      void Function(T, double) setTime,
+    ) {
+      track.removeWhere((kf) => (timeOf(kf) - frame).abs() < 0.001);
+      for (final kf in track) {
+        if (timeOf(kf) > frame) setTime(kf, timeOf(kf) - 1);
+      }
+      track.sort((a, b) => timeOf(a).compareTo(timeOf(b)));
+    }
+
+    for (final track in figure.visibility.values) {
+      shift(track, (k) => k.time, (k, v) => k.time = v);
+    }
+    for (final track in figure.opacity.values) {
+      shift(track, (k) => k.time, (k, v) => k.time = v);
+    }
+    for (final track in figure.colors.values) {
+      shift(track, (k) => k.time, (k, v) => k.time = v);
+    }
+    for (final track in figure.segmentImages.values) {
+      shift(track, (k) => k.time, (k, v) => k.time = v);
+    }
+
+    figure.frameOverrides.remove(frame);
+    final moved = figure.frameOverrides.keys.where((k) => k > frame).toList()
+      ..sort();
+    for (final key in moved) {
+      final data = figure.frameOverrides.remove(key);
+      if (data != null) figure.frameOverrides[key - 1] = data;
+    }
+  }
+
+  /// Copies figure-level state (visibility/opacity/colour/segment image and
+  /// per-frame overrides) from [from] to [to]. Used when a frame is duplicated
+  /// so the new frame starts as an exact copy of the previous one.
+  void copyFrameStateToFrame(double from, double to) {
+    final src = from.roundToDouble();
+    final dst = to.roundToDouble();
+    final authored = authoredFrameTimes()..add(dst);
+    for (final root in figure.getFigureRoots()) {
+      figure.setFigureVisibility(
+        root,
+        dst,
+        figure.getFigureVisibility(root, src),
+        authoredTimes: authored,
+      );
+      figure.setFigureOpacity(
+        root,
+        dst,
+        figure.getFigureOpacity(root, src),
+        authoredTimes: authored,
+      );
+      final color = figure.getFigureColorOverride(root, src);
+      if (color != null) {
+        figure.setFigureColorOverride(
+          root,
+          dst,
+          color,
+          authoredTimes: authored,
+        );
+      }
+    }
+    for (final seg in figure.segments) {
+      final idx = figure.getSegmentImageIndex(seg.id, src);
+      if (idx != null) {
+        figure.setSegmentImageIndex(seg.id, dst, idx, authoredTimes: authored);
+      }
+    }
+    final overrides = figure.frameOverrides[src];
+    if (overrides != null) {
+      figure.frameOverrides[dst] = Map<String, dynamic>.from(overrides);
+    }
   }
 
   /// Builds a clean snapshot of the figure posed at [t] (rest-pose base),

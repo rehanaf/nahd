@@ -45,12 +45,9 @@ class AnimationTransport extends StatelessWidget {
         controller.recordPointsAtCurrentFrame(
           List<int>.generate(controller.figure.points.length, (i) => i),
         );
-        // Also carry over segment sprite image indices from the previous frame.
-        final authored = controller.figure.authoredFrameTimes();
-        for (final seg in controller.figure.segments) {
-          final imgIdx = controller.figure.getSegmentImageIndex(seg.id, prevTime) ?? seg.activeImageIndex;
-          controller.figure.setSegmentImageIndex(seg.id, nt, imgIdx, authoredTimes: authored);
-        }
+        // Carry over visibility/opacity/colour/segment images/overrides so
+        // the new frame starts as an exact copy of the previous one.
+        controller.copyFrameStateToFrame(prevTime, nt);
       }
       controller.applyPose();
     }

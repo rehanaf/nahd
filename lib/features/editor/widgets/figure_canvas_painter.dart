@@ -33,7 +33,11 @@ class FigureCanvasPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: 'PAINT ERROR:\n$e',
-          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: size.width - 40);
@@ -45,11 +49,18 @@ class FigureCanvasPainter extends CustomPainter {
   void _paintInternal(Canvas canvas, Size size) {
     final cam = c.camera;
     final zoom = cam.zoom.isFinite && cam.zoom > 0 ? cam.zoom : 0.8;
-    final cWidth = fig.canvasWidth.isFinite && fig.canvasWidth > 0 ? fig.canvasWidth : 800.0;
-    final cHeight = fig.canvasHeight.isFinite && fig.canvasHeight > 0 ? fig.canvasHeight : 600.0;
+    final cWidth = fig.canvasWidth.isFinite && fig.canvasWidth > 0
+        ? fig.canvasWidth
+        : 800.0;
+    final cHeight = fig.canvasHeight.isFinite && fig.canvasHeight > 0
+        ? fig.canvasHeight
+        : 600.0;
 
     // Background (Workspace outside canvas).
-    canvas.drawRect(Offset.zero & size, Paint()..color = palette.backgroundElement);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = palette.backgroundElement,
+    );
 
     canvas.save();
     canvas.translate(size.width / 2 + cam.x, size.height / 2 + cam.y);
@@ -253,25 +264,16 @@ class FigureCanvasPainter extends CustomPainter {
     final anim = c.currentAnimation;
     if (anim == null) return;
 
-    bool isProtectionPin(double time) {
-      final frac = time - time.floorToDouble();
-      // Skip post-edit cut pins (t+0.001). Keep pre-edit cut pins (t-0.001)
-      // because they represent preserved state useful for onion.
-      return frac > 0.0001 && frac < 0.02;
-    }
-
     PointKeyframe? poseAt(PointTrack track, double t, int dir) {
       final keys = track.keyframes;
       if (keys.isEmpty) return null;
       if (dir < 0) {
         for (var i = keys.length - 1; i >= 0; i--) {
-          final kf = keys[i];
-          if (kf.time < t - 0.001 && !isProtectionPin(kf.time)) return kf;
+          if (keys[i].time < t - 0.001) return keys[i];
         }
       } else {
         for (var i = 0; i < keys.length; i++) {
-          final kf = keys[i];
-          if (kf.time > t + 0.001 && !isProtectionPin(kf.time)) return kf;
+          if (keys[i].time > t + 0.001) return keys[i];
         }
       }
       return null;
@@ -803,7 +805,8 @@ class FigureCanvasPainter extends CustomPainter {
     } else if (seg.type == 'image') {
       int imageIndex = seg.activeImageIndex;
       if (c.isAnimateMode) {
-        imageIndex = fig.getSegmentImageIndex(seg.id, c.currentTime) ?? imageIndex;
+        imageIndex =
+            fig.getSegmentImageIndex(seg.id, c.currentTime) ?? imageIndex;
       }
       if (seg.imageDataList.isEmpty ||
           imageIndex < 0 ||
@@ -840,8 +843,10 @@ class FigureCanvasPainter extends CustomPainter {
       canvas.rotate(rotate);
       final layerPaint = Paint();
       if (blur > 0) {
-        layerPaint.imageFilter =
-            ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur);
+        layerPaint.imageFilter = ui.ImageFilter.blur(
+          sigmaX: blur,
+          sigmaY: blur,
+        );
       }
       canvas.saveLayer(rect.inflate(blur * 3 + 20), layerPaint);
       canvas.drawImageRect(
