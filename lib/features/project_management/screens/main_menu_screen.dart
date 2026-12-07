@@ -415,7 +415,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
           children: [
             _appBar(palette),
             if (!isProfile) ...[
-              _tabs(palette),
+              _activeGroup == null ? _tabs(palette) : _groupBar(palette),
               const SizedBox(height: 4),
             ],
             Expanded(
@@ -440,7 +440,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
   Widget _bottomNav(AppPalette palette) {
     return Container(
       decoration: BoxDecoration(
-        color: palette.backgroundElement,
+        color: palette.background,
         border: Border(top: BorderSide(color: palette.border, width: 0.5)),
       ),
       child: SafeArea(
@@ -555,6 +555,38 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                     size: 20, color: palette.text),
               ),
             ),
+          const SizedBox(width: 8),
+          ListenableBuilder(
+            listenable: widget.app,
+            builder: (context, _) {
+              final name = widget.app.profileName.trim();
+              final initials = (name.isEmpty
+                      ? 'G'
+                      : (name.length >= 2 ? name.substring(0, 2) : name))
+                  .toUpperCase();
+              return InkWell(
+                onTap: () => setState(() => _navIndex = 4),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF2563EB),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    initials,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -581,6 +613,55 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
           _sortButton(palette),
           const SizedBox(width: 8),
           _addGroupButton(palette),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupBar(AppPalette palette) {
+    final g = _activeGroup!;
+    final count = _activeProjects.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(LucideIcons.chevron_left,
+                size: 22, color: palette.text),
+            onPressed: () => setState(() => _activeGroup = null),
+            visualDensity: VisualDensity.compact,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  g.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '$count ${count == 1 ? 'project' : 'projects'}',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _sortButton(palette),
+          if (g.kind == 'user')
+            IconButton(
+              icon: const Icon(LucideIcons.delete,
+                  size: 18, color: Color(0xFFF87171)),
+              onPressed: _confirmDeleteGroup,
+              visualDensity: VisualDensity.compact,
+            ),
         ],
       ),
     );
@@ -687,12 +768,13 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
       {EdgeInsets padding = EdgeInsets.zero}) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cellW = (constraints.maxWidth - 30) / 4;
+        final crossAxis = constraints.maxWidth < 600 ? 2 : 4;
+        final cellW = (constraints.maxWidth - (crossAxis - 1) * 10) / crossAxis;
         final cellH = cellW * 9 / 16 + 30;
         return GridView.builder(
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
+            crossAxisCount: crossAxis,
             mainAxisSpacing: 12,
             crossAxisSpacing: 10,
             childAspectRatio: cellW / cellH,
@@ -705,78 +787,35 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
   }
 
   Widget _groupDetailView(AppPalette palette) {
-    final g = _activeGroup!;
     final projects = _activeProjects;
-    return Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: Color(0x26FFFFFF))),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                icon: Icon(LucideIcons.chevron_left, size: 22, color: palette.text),
-                onPressed: () => setState(() => _activeGroup = null),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      g.label,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: palette.text,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      '${projects.length} ${projects.length == 1 ? 'project' : 'projects'}',
-                      style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              if (g.kind == 'user')
-                IconButton(
-                  icon: const Icon(LucideIcons.delete, size: 18, color: Color(0xFFF87171)),
-                  onPressed: _confirmDeleteGroup,
-                ),
-            ],
-          ),
+    if (projects.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('No projects in this group yet.',
+                style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('Tap + to create one.',
+                style: TextStyle(color: palette.textSecondary, fontSize: 13)),
+          ],
         ),
-        Expanded(
-          child: projects.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('No projects in this group yet.',
-                          style: TextStyle(
-                              color: palette.textSecondary, fontSize: 15, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      Text('Tap + to create one.',
-                          style: TextStyle(color: palette.textSecondary, fontSize: 13)),
-                    ],
-                  ),
-                )
-              : _grid(
-                  palette,
-                  projects.length,
-                  (i) => _ProjectCardTile(
-                    key: ValueKey(projects[i].id),
-                    palette: palette,
-                    meta: projects[i],
-                    onOpen: () => widget
-                        .onOpenProject(projects[i].id, projects[i].type),
-                    onMenu: () => _showCardMenu(projects[i]),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                ),
-        ),
-      ],
+      );
+    }
+    return _grid(
+      palette,
+      projects.length,
+      (i) => _ProjectCardTile(
+        key: ValueKey(projects[i].id),
+        palette: palette,
+        meta: projects[i],
+        onOpen: () => widget.onOpenProject(projects[i].id, projects[i].type),
+        onMenu: () => _showCardMenu(projects[i]),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
     );
   }
 

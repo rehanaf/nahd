@@ -90,6 +90,27 @@ class SegmentFrameStyle {
   double get textSize => enabled
       ? figure.frameDouble(_key('textSize'), time, segment.textSize)
       : segment.textSize;
+  String? get strokeColor => enabled
+      ? figure.frameNullableString(_key('strokeColor'), time, segment.strokeColor)
+      : segment.strokeColor;
+  double get strokeWidth => enabled
+      ? figure.frameDouble(_key('strokeWidth'), time, segment.strokeWidth)
+      : segment.strokeWidth;
+  bool get shadowEnabled => enabled
+      ? figure.frameBool(_key('shadowEnabled'), time, segment.shadowEnabled)
+      : segment.shadowEnabled;
+  String get shadowColor => enabled
+      ? figure.frameString(_key('shadowColor'), time, segment.shadowColor)
+      : segment.shadowColor;
+  double get shadowBlur => enabled
+      ? figure.frameDouble(_key('shadowBlur'), time, segment.shadowBlur)
+      : segment.shadowBlur;
+  double get shadowOffsetX => enabled
+      ? figure.frameDouble(_key('shadowOffsetX'), time, segment.shadowOffsetX)
+      : segment.shadowOffsetX;
+  double get shadowOffsetY => enabled
+      ? figure.frameDouble(_key('shadowOffsetY'), time, segment.shadowOffsetY)
+      : segment.shadowOffsetY;
 }
 
 class VisibilityKeyframe {

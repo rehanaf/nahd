@@ -107,14 +107,26 @@ class FigureFramePainter extends CustomPainter {
       groups.add(opacity, () {
         // Everything inside an opacity layer is opaque. The bucket's layer
         // applies the alpha once when it is composited back onto the canvas.
+        if (style.shadowEnabled) {
+          _paintSegmentShadow(canvas, seg, p1, p2, style);
+        }
         switch (seg.type) {
           case 'line':
             final baseColor = parseHexColor(overColor ?? style.color) ??
                 const Color(0xFFD1D5DB);
+            final strokeWidth = style.width <= 0 ? 3.0 : style.width;
+            if (style.strokeWidth > 0 && style.strokeColor != null) {
+              final outline = Paint()
+                ..color = parseHexColor(style.strokeColor) ?? baseColor
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = strokeWidth + style.strokeWidth * 2
+                ..strokeCap = _capFor(style.lineCap);
+              _drawSegmentLine(canvas, outline, seg, p1, p2, style);
+            }
             final paint = Paint()
               ..color = baseColor
               ..style = PaintingStyle.stroke
-              ..strokeWidth = style.width <= 0 ? 3 : style.width
+              ..strokeWidth = strokeWidth
               ..strokeCap = _capFor(style.lineCap);
             _drawSegmentLine(canvas, paint, seg, p1, p2, style);
           case 'circle':
@@ -150,13 +162,24 @@ class FigureFramePainter extends CustomPainter {
             final strokeColor =
                 parseHexColor(overColor ?? style.color) ??
                 const Color(0xFFD1D5DB);
+            final strokeWidth = style.width <= 0 ? 3.0 : style.width;
+            if (style.strokeWidth > 0 && style.strokeColor != null) {
+              canvas.drawCircle(
+                Offset(mx, my),
+                r,
+                Paint()
+                  ..color = parseHexColor(style.strokeColor) ?? strokeColor
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = strokeWidth + style.strokeWidth * 2,
+              );
+            }
             canvas.drawCircle(
               Offset(mx, my),
               r,
               Paint()
                 ..color = strokeColor
                 ..style = PaintingStyle.stroke
-                ..strokeWidth = style.width <= 0 ? 3 : style.width,
+                ..strokeWidth = strokeWidth,
             );
           case 'image':
             _paintImageSegment(canvas, seg, p1, p2, 1.0, style);
@@ -165,6 +188,148 @@ class FigureFramePainter extends CustomPainter {
         }
       });
     }
+  }
+
+  /// Draws a drop shadow behind a segment using its resolved shadow style.
+  void _paintSegmentShadow(Canvas canvas, Segment seg, Point2 p1, Point2 p2,
+      SegmentFrameStyle style) {
+    final color = parseHexColor(style.shadowColor) ?? const Color(0x66000000);
+    final blur = style.shadowBlur.clamp(0.0, 120.0);
+    final mask = blur > 0 ? MaskFilter.blur(BlurStyle.normal, blur) : null;
+    final dx = style.shadowOffsetX;
+    final dy = style.shadowOffsetY;
+    final strokeWidth = style.width <= 0 ? 3.0 : style.width;
+
+    if (seg.type == 'text') {
+      final text = style.text;
+      if (text == null || text.isEmpty) return;
+      final mx = (p1.x + p2.x) / 2 + dx;
+      final my = (p1.y + p2.y) / 2 + dy;
+      final angle = math.atan2(p2.y - p1.y, p2.x - p1.x);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color,
+            fontSize: style.textSize <= 0 ? 32 : style.textSize,
+            fontWeight: FontWeight.w600,
+            fontFamily: 'Onest',
+            shadows: [
+              Shadow(color: color, blurRadius: blur, offset: Offset.zero),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      canvas.save();
+      canvas.translate(mx, my);
+      canvas.rotate(angle);
+      tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+      canvas.restore();
+      return;
+    }
+
+    canvas.save();
+    canvas.translate(dx, dy);
+    if (seg.type == 'line') {
+      final paint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth =
+            strokeWidth + (style.strokeWidth > 0 ? style.strokeWidth * 2 : 0)
+        ..strokeCap = _capFor(style.lineCap)
+        ..maskFilter = mask;
+      _drawSegmentLine(canvas, paint, seg, p1, p2, style);
+    } else if (seg.type == 'circle') {
+      var mx = (p1.x + p2.x) / 2;
+      var my = (p1.y + p2.y) / 2;
+      if (style.curved) {
+        final cpx = style.controlDX != null
+            ? mx + style.controlDX!
+            : mx + (-(p2.y - p1.y) * style.curvature);
+        final cpy = style.controlDY != null
+            ? my + style.controlDY!
+            : my + ((p2.x - p1.x) * style.curvature);
+        mx = (p1.x + p2.x) / 4 + cpx / 2;
+        my = (p1.y + p2.y) / 4 + cpy / 2;
+      }
+      final r = math.max(
+        math.sqrt((p2.x - p1.x) * (p2.x - p1.x) +
+                (p2.y - p1.y) * (p2.y - p1.y)) /
+            2,
+        1.0,
+      );
+      if (style.filled) {
+        canvas.drawCircle(
+          Offset(mx, my),
+          r,
+          Paint()
+            ..color = color
+            ..maskFilter = mask,
+        );
+      }
+      canvas.drawCircle(
+        Offset(mx, my),
+        r,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..maskFilter = mask,
+      );
+    } else if (seg.type == 'image') {
+      int imageIndex = seg.activeImageIndex;
+      if (animate) {
+        imageIndex = figure.getSegmentImageIndex(seg.id, time) ?? imageIndex;
+      }
+      if (seg.imageDataList.isEmpty ||
+          imageIndex < 0 ||
+          imageIndex >= seg.imageDataList.length) {
+        canvas.restore();
+        return;
+      }
+      final image = imageFor(seg.imageDataList[imageIndex]);
+      if (image == null) {
+        canvas.restore();
+        return;
+      }
+      var mx = (p1.x + p2.x) / 2;
+      var my = (p1.y + p2.y) / 2;
+      if (style.curved) {
+        final cpx = style.controlDX != null
+            ? mx + style.controlDX!
+            : mx + (-(p2.y - p1.y) * style.curvature);
+        final cpy = style.controlDY != null
+            ? my + style.controlDY!
+            : my + ((p2.x - p1.x) * style.curvature);
+        mx = (p1.x + p2.x) / 4 + cpx / 2;
+        my = (p1.y + p2.y) / 4 + cpy / 2;
+      }
+      final segAngle = math.atan2(p2.y - p1.y, p2.x - p1.x);
+      final rotate = segAngle + style.imageRotate * math.pi / 180;
+      final size = _resolveImageSize(style, image);
+      final rect = Rect.fromCenter(
+        center: Offset.zero,
+        width: size.width,
+        height: size.height,
+      );
+      canvas.translate(mx + style.imageOffsetX, my + style.imageOffsetY);
+      canvas.rotate(rotate);
+      final layerPaint = Paint();
+      if (blur > 0) {
+        layerPaint.imageFilter =
+            ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur);
+      }
+      canvas.saveLayer(rect.inflate(blur * 3 + 20), layerPaint);
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        rect,
+        Paint()..colorFilter = ColorFilter.mode(color, BlendMode.srcIn),
+      );
+      canvas.restore();
+    }
+    canvas.restore();
   }
 
   void _paintImageSegment(Canvas canvas, Segment seg, Point2 p1, Point2 p2,
@@ -212,6 +377,22 @@ class FigureFramePainter extends CustomPainter {
         ..filterQuality = FilterQuality.medium
         ..color = Color.fromRGBO(255, 255, 255, opacity),
     );
+    if (style.strokeWidth > 0 && style.strokeColor != null) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: size.width,
+            height: size.height,
+          ),
+          const Radius.circular(4),
+        ),
+        Paint()
+          ..color = parseHexColor(style.strokeColor) ?? const Color(0xFF000000)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = style.strokeWidth,
+      );
+    }
     canvas.restore();
   }
 
@@ -239,6 +420,24 @@ class FigureFramePainter extends CustomPainter {
     canvas.save();
     canvas.translate(mx, my);
     canvas.rotate(angle);
+    if (style.strokeWidth > 0 && style.strokeColor != null) {
+      final outline = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            foreground: Paint()
+              ..color = parseHexColor(style.strokeColor) ?? baseColor
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = style.strokeWidth,
+            fontSize: style.textSize <= 0 ? 32 : style.textSize,
+            fontWeight: FontWeight.w600,
+            fontFamily: 'Onest',
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      outline.paint(canvas, Offset(-outline.width / 2, -outline.height / 2));
+    }
     tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
     canvas.restore();
   }

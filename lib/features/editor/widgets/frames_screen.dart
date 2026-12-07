@@ -118,18 +118,20 @@ class _FramesScreenState extends State<FramesScreen> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final cellW = (constraints.maxWidth - 32 - 30) / 4;
+          final crossAxis = constraints.maxWidth < 600 ? 2 : 4;
+          final cellW = (constraints.maxWidth - 32 - (crossAxis - 1) * 10) / crossAxis;
           final cellH = cellW * 9 / 16 + 26;
           return GridView.builder(
             padding: const EdgeInsets.all(16),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
+              crossAxisCount: crossAxis,
               mainAxisSpacing: 14,
               crossAxisSpacing: 10,
               childAspectRatio: cellW / cellH,
             ),
             itemCount: total,
-            itemBuilder: (context, i) => _cell(palette, i),
+            // Newest frames first: the last frame appears at the top-left.
+            itemBuilder: (context, i) => _cell(palette, total - 1 - i),
           );
         },
       ),

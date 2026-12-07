@@ -10,10 +10,7 @@ import 'features/project_management/screens/main_menu_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
+  // Follow the device's orientation automatically; never force landscape.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   final app = await AppController.load();
   runApp(IdAnimateApp(app: app));

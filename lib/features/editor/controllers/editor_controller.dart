@@ -270,6 +270,13 @@ class EditorController extends ChangeNotifier {
     );
     controller.loaded = true;
     controller._syncPointModesFromFigure();
+    // Opening a project starts at its most recent frame so the user sees the
+    // latest pose instead of the first keyframe.
+    if (mode == EditorMode.animate && controller._duration > 0) {
+      final lastFrame = (controller.totalFrames - 1).toDouble();
+      controller.currentTime = lastFrame;
+      controller.applyPose();
+    }
     controller._pushHistory(force: true);
     controller.notifyListeners();
     return controller;

@@ -95,6 +95,17 @@ class Segment {
   String? text;
   double textSize;
 
+  /// Optional outline drawn around the segment's main stroke/fill.
+  String? strokeColor;
+  double strokeWidth;
+
+  /// Optional drop shadow drawn behind the segment.
+  bool shadowEnabled;
+  String shadowColor;
+  double shadowBlur;
+  double shadowOffsetX;
+  double shadowOffsetY;
+
   static int _counter = 0;
 
   Segment([this.type = 'line'])
@@ -124,7 +135,14 @@ class Segment {
         controlDY = null,
         isCollision = false,
         text = null,
-        textSize = 32;
+        textSize = 32,
+        strokeColor = null,
+        strokeWidth = 0,
+        shadowEnabled = false,
+        shadowColor = '#66000000',
+        shadowBlur = 8,
+        shadowOffsetX = 0,
+        shadowOffsetY = 4;
 
   String? get imageData {
     if (imageDataList.isEmpty) return null;
@@ -182,6 +200,13 @@ class Segment {
         'isCollision': isCollision,
         'text': text,
         'textSize': textSize,
+        'strokeColor': strokeColor,
+        'strokeWidth': strokeWidth,
+        'shadowEnabled': shadowEnabled,
+        'shadowColor': shadowColor,
+        'shadowBlur': shadowBlur,
+        'shadowOffsetX': shadowOffsetX,
+        'shadowOffsetY': shadowOffsetY,
       };
 
   factory Segment.fromJson(Map<String, dynamic> data) {
@@ -219,6 +244,13 @@ class Segment {
     seg.isCollision = data['isCollision'] as bool? ?? false;
     seg.text = data['text'] as String?;
     seg.textSize = (data['textSize'] as num?)?.toDouble() ?? 32;
+    seg.strokeColor = data['strokeColor'] as String?;
+    seg.strokeWidth = (data['strokeWidth'] as num?)?.toDouble() ?? 0;
+    seg.shadowEnabled = data['shadowEnabled'] as bool? ?? false;
+    seg.shadowColor = data['shadowColor'] as String? ?? '#66000000';
+    seg.shadowBlur = (data['shadowBlur'] as num?)?.toDouble() ?? 8;
+    seg.shadowOffsetX = (data['shadowOffsetX'] as num?)?.toDouble() ?? 0;
+    seg.shadowOffsetY = (data['shadowOffsetY'] as num?)?.toDouble() ?? 4;
     return seg;
   }
 

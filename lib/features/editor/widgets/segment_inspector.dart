@@ -317,6 +317,41 @@ class _SegmentInspectorState extends State<SegmentInspector> {
         c.recordSegmentValue(seg, field, style.isCollision, next);
         seg.isCollision = next;
         break;
+      case 'strokeColor':
+        final next = value as String?;
+        c.recordSegmentValue(seg, field, style.strokeColor, next);
+        seg.strokeColor = next;
+        break;
+      case 'strokeWidth':
+        final next = (value as num).toDouble();
+        c.recordSegmentValue(seg, field, style.strokeWidth, next);
+        seg.strokeWidth = next;
+        break;
+      case 'shadowEnabled':
+        final next = value as bool;
+        c.recordSegmentValue(seg, field, style.shadowEnabled, next);
+        seg.shadowEnabled = next;
+        break;
+      case 'shadowColor':
+        final next = value as String;
+        c.recordSegmentValue(seg, field, style.shadowColor, next);
+        seg.shadowColor = next;
+        break;
+      case 'shadowBlur':
+        final next = (value as num).toDouble();
+        c.recordSegmentValue(seg, field, style.shadowBlur, next);
+        seg.shadowBlur = next;
+        break;
+      case 'shadowOffsetX':
+        final next = (value as num).toDouble();
+        c.recordSegmentValue(seg, field, style.shadowOffsetX, next);
+        seg.shadowOffsetX = next;
+        break;
+      case 'shadowOffsetY':
+        final next = (value as num).toDouble();
+        c.recordSegmentValue(seg, field, style.shadowOffsetY, next);
+        seg.shadowOffsetY = next;
+        break;
     }
     setState(() {});
     c.forceUpdate();
@@ -428,6 +463,36 @@ class _SegmentInspectorState extends State<SegmentInspector> {
                   ))
               .toList(),
         );
+
+    Widget numField(
+      String value,
+      ValueChanged<double> onChange, {
+      String suffix = '',
+    }) {
+      return TextField(
+        controller: TextEditingController(text: value),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        style: TextStyle(color: palette.text, fontSize: 14),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: palette.background,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: palette.border),
+          ),
+          suffixText: suffix.isEmpty ? null : suffix,
+          suffixStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
+        ),
+        onChanged: (v) {
+          final n = double.tryParse(v);
+          if (n != null) onChange(n);
+        },
+      );
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(12),
@@ -789,6 +854,114 @@ class _SegmentInspectorState extends State<SegmentInspector> {
               ],
             ),
           ),
+
+          if (seg.type != 'none')
+            _Accordion(
+              title: 'Stroke & Drop Shadow',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Outline Stroke',
+                            style: TextStyle(
+                                color: palette.textSecondary, fontSize: 13)),
+                      ),
+                      Switch(
+                        value: style.strokeWidth > 0,
+                        onChanged: (v) {
+                          _change(seg, 'strokeWidth', v ? 2.0 : 0.0);
+                          if (v && style.strokeColor == null) {
+                            _change(seg, 'strokeColor', style.color);
+                          }
+                        },
+                        activeTrackColor: const Color(0xFF3B82F6),
+                      ),
+                    ],
+                  ),
+                  if (style.strokeWidth > 0) ...[
+                    const SizedBox(height: 8),
+                    label('Stroke Color'),
+                    ColorField(
+                      palette: palette,
+                      selected: parseHexColor(style.strokeColor) ??
+                          parseHexColor(style.color),
+                      onChanged: (c2) =>
+                          _change(seg, 'strokeColor', colorToHex(c2)),
+                    ),
+                    const SizedBox(height: 12),
+                    label('Stroke Width'),
+                    numField(style.strokeWidth.toStringAsFixed(1), (v) {
+                      if (v >= 0) _change(seg, 'strokeWidth', v);
+                    }, suffix: 'px'),
+                  ],
+                  const SizedBox(height: 12),
+                  Divider(color: palette.border, height: 1),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Drop Shadow',
+                            style: TextStyle(
+                                color: palette.textSecondary, fontSize: 13)),
+                      ),
+                      Switch(
+                        value: style.shadowEnabled,
+                        onChanged: (v) =>
+                            _change(seg, 'shadowEnabled', v),
+                        activeTrackColor: const Color(0xFF3B82F6),
+                      ),
+                    ],
+                  ),
+                  if (style.shadowEnabled) ...[
+                    const SizedBox(height: 8),
+                    label('Shadow Color'),
+                    ColorField(
+                      palette: palette,
+                      selected: parseHexColor(style.shadowColor),
+                      onChanged: (c2) =>
+                          _change(seg, 'shadowColor', colorToHex(c2)),
+                    ),
+                    const SizedBox(height: 12),
+                    label('Blur'),
+                    numField(style.shadowBlur.toStringAsFixed(1), (v) {
+                      if (v >= 0) _change(seg, 'shadowBlur', v);
+                    }, suffix: 'px'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              label('Offset X'),
+                              numField(
+                                style.shadowOffsetX.toStringAsFixed(1),
+                                (v) => _change(seg, 'shadowOffsetX', v),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              label('Offset Y'),
+                              numField(
+                                style.shadowOffsetY.toStringAsFixed(1),
+                                (v) => _change(seg, 'shadowOffsetY', v),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
           if (seg.type == 'image') _imageSection(seg, palette, isAnimating),
 
