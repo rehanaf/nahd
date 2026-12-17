@@ -25,12 +25,14 @@ class EditorIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).appColors;
-    final Color bg = active ? (color ?? const Color(0xFF2563EB)) : Colors.transparent;
+    final Color bg = active
+        ? (color ?? const Color(0xFF2563EB))
+        : Colors.transparent;
     final Color iconColor = active
         ? Colors.white
         : disabled
-            ? palette.border
-            : palette.textSecondary;
+        ? palette.border
+        : palette.textSecondary;
     return InkWell(
       onTap: disabled ? null : onTap,
       borderRadius: BorderRadius.circular(10),
@@ -40,14 +42,17 @@ class EditorIconButton extends StatelessWidget {
         smoothness: 1.0,
         color: bg,
         borderRadius: BorderRadius.circular(10),
-        child: Center(child: Icon(icon, size: size, color: iconColor)),
+        child: Center(
+          child: Icon(icon, size: size, color: iconColor),
+        ),
       ),
     );
   }
 }
 
 /// A tappable color circle button for color pickers in the sidebar.
-/// Renders a filled circle using the given [color] at 24x24 inside a 32x32 hit area.
+/// Same 40x40 hit area as [EditorIconButton]; renders a filled circle using
+/// the given [color] at 32x32 inside it.
 class ColorCircle extends StatelessWidget {
   final Color color;
   final bool disabled;
@@ -67,12 +72,12 @@ class ColorCircle extends StatelessWidget {
       onTap: disabled ? null : onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        width: 32,
-        height: 32,
+        width: 40,
+        height: 40,
         alignment: Alignment.center,
         child: Container(
-          width: 28,
-          height: 28,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: disabled ? palette.border : color,
             shape: BoxShape.circle,
@@ -87,8 +92,9 @@ class ColorCircle extends StatelessWidget {
   }
 }
 
-
-/// A transparent overlay capsule (used for top bar / sidebars).
+/// A solid (opaque) overlay capsule (used for the top bar and floating
+/// tool bars). The background is fully opaque — no translucency — so the
+/// canvas never shows through the tools.
 class OverlayCapsule extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -107,9 +113,47 @@ class OverlayCapsule extends StatelessWidget {
     return SmoothContainer(
       padding: padding,
       smoothness: 1.0,
-      color: palette.background.withValues(alpha: 0.85),
+      // Solid/pekat background: fully opaque, never see-through.
+      color: palette.background,
       borderRadius: borderRadius,
       side: BorderSide(color: palette.border),
+      child: child,
+    );
+  }
+}
+
+/// A normal docked panel: flush with the screen edge, square corners,
+/// solid background, and a single border on the inner edge — not a floating
+/// rounded capsule. [borderRight] draws the divider on the right side (left
+/// sidebar) or left side (right sidebar). Background colour matches
+/// [OverlayCapsule] (`palette.background`) so side tools and capsules
+/// share one solid colour.
+class SideToolPanel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final bool borderRight;
+
+  const SideToolPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(4),
+    this.borderRight = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).appColors;
+    final divider = BorderSide(color: palette.border);
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        // Same solid colour as OverlayCapsule.
+        color: palette.background,
+        border: Border(
+          left: borderRight ? BorderSide.none : divider,
+          right: borderRight ? divider : BorderSide.none,
+        ),
+      ),
       child: child,
     );
   }
@@ -124,11 +168,7 @@ class ToolGroupSub {
   final Color? color;
   final String key;
 
-  const ToolGroupSub({
-    required this.icon,
-    required this.key,
-    this.color,
-  });
+  const ToolGroupSub({required this.icon, required this.key, this.color});
 }
 
 /// A tool button that is part of the tool mode: the main button is a plain
@@ -169,9 +209,9 @@ class _ToolGroupButtonState extends State<ToolGroupButton> {
   final LayerLink _layerLink = LayerLink();
 
   ToolGroupSub get _selected => widget.subTools.firstWhere(
-        (s) => s.key == widget.selectedKey,
-        orElse: () => widget.subTools.first,
-      );
+    (s) => s.key == widget.selectedKey,
+    orElse: () => widget.subTools.first,
+  );
 
   @override
   void dispose() {
@@ -201,44 +241,47 @@ class _ToolGroupButtonState extends State<ToolGroupButton> {
 
   void _open() {
     final overlayState = Overlay.of(context);
-    _entry = OverlayEntry(builder: (ctx) {
-      return Stack(
-        children: [
-          // Barrier to catch taps outside and close the dropdown.
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () {
-                if (_entry != null) _close();
-              },
+    _entry = OverlayEntry(
+      builder: (ctx) {
+        return Stack(
+          children: [
+            // Barrier to catch taps outside and close the dropdown.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  if (_entry != null) _close();
+                },
+              ),
             ),
-          ),
-          Positioned(
-            child: CompositedTransformFollower(
-              link: _layerLink,
-              showWhenUnlinked: false,
-              targetAnchor: widget.placement == ToolGroupPlacement.bottom
-                  ? Alignment.bottomCenter
-                  : Alignment.topRight,
-              followerAnchor: widget.placement == ToolGroupPlacement.bottom
-                  ? Alignment.topCenter
-                  : Alignment.topLeft,
-              offset: widget.placement == ToolGroupPlacement.bottom
-                  ? const Offset(0, 8)
-                  : const Offset(8, 0),
-              child: Material(
-                type: MaterialType.transparency,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {}, // Blocks taps from reaching the background barrier
-                  child: _subBar(),
+            Positioned(
+              child: CompositedTransformFollower(
+                link: _layerLink,
+                showWhenUnlinked: false,
+                targetAnchor: widget.placement == ToolGroupPlacement.bottom
+                    ? Alignment.bottomCenter
+                    : Alignment.topRight,
+                followerAnchor: widget.placement == ToolGroupPlacement.bottom
+                    ? Alignment.topCenter
+                    : Alignment.topLeft,
+                offset: widget.placement == ToolGroupPlacement.bottom
+                    ? const Offset(0, 8)
+                    : const Offset(8, 0),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap:
+                        () {}, // Blocks taps from reaching the background barrier
+                    child: _subBar(),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      );
-    });
+          ],
+        );
+      },
+    );
     overlayState.insert(_entry!);
   }
 
@@ -247,20 +290,26 @@ class _ToolGroupButtonState extends State<ToolGroupButton> {
     for (int i = 0; i < widget.subTools.length; i++) {
       final s = widget.subTools[i];
       if (i > 0) {
-        subs.add(widget.placement == ToolGroupPlacement.bottom
-            ? const SizedBox(width: 4)
-            : const SizedBox(height: 4));
+        subs.add(
+          widget.placement == ToolGroupPlacement.bottom
+              ? const SizedBox(width: 4)
+              : const SizedBox(height: 4),
+        );
       }
-      subs.add(EditorIconButton(
-        icon: s.icon,
-        active: s.key == widget.selectedKey,
-        color: s.color,
-        onTap: () {
-          print("Dropdown item tapped: key=${s.key}, selectedKey=${widget.selectedKey}");
-          widget.onSelect(s.key);
-          _close();
-        },
-      ));
+      subs.add(
+        EditorIconButton(
+          icon: s.icon,
+          active: s.key == widget.selectedKey,
+          color: s.color,
+          onTap: () {
+            print(
+              "Dropdown item tapped: key=${s.key}, selectedKey=${widget.selectedKey}",
+            );
+            widget.onSelect(s.key);
+            _close();
+          },
+        ),
+      );
     }
     return OverlayCapsule(
       padding: const EdgeInsets.all(4),
@@ -296,7 +345,11 @@ class EditorPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
 
-  const EditorPanel({super.key, required this.child, this.padding = EdgeInsets.zero});
+  const EditorPanel({
+    super.key,
+    required this.child,
+    this.padding = EdgeInsets.zero,
+  });
 
   @override
   Widget build(BuildContext context) {

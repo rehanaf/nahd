@@ -48,9 +48,7 @@ class _LayerPanelState extends State<LayerPanel> {
   List<_Item> _buildFlat() {
     final fig = widget.controller.figure;
     final ordered = fig.orderedGroups();
-    final segMap = <String, Segment>{
-      for (final s in fig.segments) s.id: s,
-    };
+    final segMap = <String, Segment>{for (final s in fig.segments) s.id: s};
     final items = <_Item>[];
     for (final g in ordered) {
       items.add(_HeaderItem(g));
@@ -183,32 +181,82 @@ class _LayerPanelState extends State<LayerPanel> {
           ),
         ),
         Expanded(
-          child: Builder(builder: (context) {
-            if (readOnly) {
-              return ListView.builder(
+          child: Builder(
+            builder: (context) {
+              if (readOnly) {
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    if (item is _HeaderItem) {
+                      final g = item.group;
+                      return _GroupHeaderRow(
+                        key: ValueKey(item.key),
+                        index: index,
+                        palette: palette,
+                        group: g,
+                        isDefault: g.id == Figure.defaultGroupId,
+                        expanded: !_collapsed.contains(g.id),
+                        renaming: _renamingId == g.id,
+                        renameController: _renameController,
+                        readOnly: true,
+                        onCollapse: () => _toggleCollapsed(g.id),
+                        onVisible: () {},
+                        onLock: () {},
+                        onRename: () {},
+                        onRemove: () {},
+                        onCommitRename: () {},
+                        onCancelRename: () {},
+                      );
+                    } else if (item is _SegItem) {
+                      return _SegmentDragRow(
+                        key: ValueKey(item.key),
+                        index: index,
+                        seg: item.seg,
+                        palette: palette,
+                        readOnly: true,
+                        selected: c.selectedSegmentId == item.segId,
+                        onTap: () => _onSelectSegment(item.segId, item.seg),
+                        onToggleVisible: () {},
+                      );
+                    }
+                    return const SizedBox.shrink(key: ValueKey('empty'));
+                  },
+                );
+              }
+              return ReorderableListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
+                buildDefaultDragHandles: false,
                 itemCount: items.length,
+                onReorder: _onReorder,
+                proxyDecorator: (child, index, animation) => Material(
+                  color: Colors.transparent,
+                  elevation: 4,
+                  child: child,
+                ),
                 itemBuilder: (context, index) {
                   final item = items[index];
                   if (item is _HeaderItem) {
                     final g = item.group;
+                    final isDefault = g.id == Figure.defaultGroupId;
                     return _GroupHeaderRow(
                       key: ValueKey(item.key),
                       index: index,
                       palette: palette,
                       group: g,
-                      isDefault: g.id == Figure.defaultGroupId,
+                      isDefault: isDefault,
                       expanded: !_collapsed.contains(g.id),
                       renaming: _renamingId == g.id,
                       renameController: _renameController,
-                      readOnly: true,
+                      readOnly: false,
                       onCollapse: () => _toggleCollapsed(g.id),
-                      onVisible: () {},
-                      onLock: () {},
-                      onRename: () {},
-                      onRemove: () {},
-                      onCommitRename: () {},
-                      onCancelRename: () {},
+                      onVisible: () => c.toggleGroupVisible(g.id),
+                      onLock: () => c.toggleGroupLocked(g.id),
+                      onRename: () => _startRename(g),
+                      onRemove: () => c.removeLayerGroup(g.id),
+                      onCommitRename: () => _commitRename(g),
+                      onCancelRename: () => setState(() => _renamingId = null),
                     );
                   } else if (item is _SegItem) {
                     return _SegmentDragRow(
@@ -216,64 +264,16 @@ class _LayerPanelState extends State<LayerPanel> {
                       index: index,
                       seg: item.seg,
                       palette: palette,
-                      readOnly: true,
                       selected: c.selectedSegmentId == item.segId,
                       onTap: () => _onSelectSegment(item.segId, item.seg),
-                      onToggleVisible: () {},
+                      onToggleVisible: () => _onToggleSegmentVisible(item.seg),
                     );
                   }
                   return const SizedBox.shrink(key: ValueKey('empty'));
                 },
               );
-            }
-            return ReorderableListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              buildDefaultDragHandles: false,
-              itemCount: items.length,
-              onReorder: _onReorder,
-              proxyDecorator: (child, index, animation) => Material(
-                color: Colors.transparent,
-                elevation: 4,
-                child: child,
-              ),
-              itemBuilder: (context, index) {
-                final item = items[index];
-                if (item is _HeaderItem) {
-                  final g = item.group;
-                  final isDefault = g.id == Figure.defaultGroupId;
-                  return _GroupHeaderRow(
-                    key: ValueKey(item.key),
-                    index: index,
-                    palette: palette,
-                    group: g,
-                    isDefault: isDefault,
-                    expanded: !_collapsed.contains(g.id),
-                    renaming: _renamingId == g.id,
-                    renameController: _renameController,
-                    readOnly: false,
-                    onCollapse: () => _toggleCollapsed(g.id),
-                    onVisible: () => c.toggleGroupVisible(g.id),
-                    onLock: () => c.toggleGroupLocked(g.id),
-                    onRename: () => _startRename(g),
-                    onRemove: () => c.removeLayerGroup(g.id),
-                    onCommitRename: () => _commitRename(g),
-                    onCancelRename: () => setState(() => _renamingId = null),
-                  );
-                } else if (item is _SegItem) {
-                  return _SegmentDragRow(
-                    key: ValueKey(item.key),
-                    index: index,
-                    seg: item.seg,
-                    palette: palette,
-                    selected: c.selectedSegmentId == item.segId,
-                    onTap: () => _onSelectSegment(item.segId, item.seg),
-                    onToggleVisible: () => _onToggleSegmentVisible(item.seg),
-                  );
-                }
-                return const SizedBox.shrink(key: ValueKey('empty'));
-              },
-            );
-          }),
+            },
+          ),
         ),
       ],
     );
@@ -347,10 +347,11 @@ class _GroupHeaderRow extends StatelessWidget {
               ),
             ),
           ),
-          Icon(LucideIcons.folder,
-              size: 16,
-              color:
-                  isDefault ? palette.textSecondary : const Color(0xFF0D9488)),
+          Icon(
+            LucideIcons.folder,
+            size: 16,
+            color: isDefault ? palette.textSecondary : const Color(0xFF0D9488),
+          ),
           const SizedBox(width: 6),
           Expanded(
             child: renaming
@@ -455,8 +456,11 @@ class _SegmentDragRow extends StatelessWidget {
                 index: index,
                 child: Padding(
                   padding: const EdgeInsets.all(2),
-                  child: Icon(LucideIcons.grip_vertical,
-                      size: 14, color: palette.textSecondary),
+                  child: Icon(
+                    LucideIcons.grip_vertical,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
                 ),
               ),
             if (!readOnly) const SizedBox(width: 4),
@@ -517,7 +521,8 @@ class _IconBtn extends StatelessWidget {
         child: Icon(
           icon,
           size: 15,
-          color: color ??
+          color:
+              color ??
               (active ? const Color(0xFF0D9488) : const Color(0xFF9AA0A6)),
         ),
       ),

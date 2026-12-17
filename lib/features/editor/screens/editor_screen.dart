@@ -44,7 +44,7 @@ class EditorScreen extends StatefulWidget {
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
-enum _RightTab { settings, inspector, layers, addSegment }
+enum _RightTab { settings, inspector, layers }
 
 class _EditorScreenState extends State<EditorScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -52,7 +52,12 @@ class _EditorScreenState extends State<EditorScreen> {
 
   String _lastModifyKey = 'point';
   String _lastTransformKey = 'moveAll';
-  int _sideTab = 0; // 0 = drawing/segment, 1 = utility
+  // Side-tab index: figure mode 0..4 = Draw/Type/Linejoin/Appearance/
+  // Segment, 6 = Panels group (both modes); animate mode 5 = Figure
+  // Properties group (tools that change figure properties), 6 = Panels.
+  int _sideTab = 0;
+  bool _showAddPanel = false; // Add Figure sub side panel open?
+  bool _showSideContent = true; // Figure-mode sub-tools column open?
 
   //--------------------------------------------------------------------------
   // Actions
@@ -430,106 +435,6 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  void _showAddMenuSheet(
-    BuildContext context,
-    EditorController c,
-    AppPalette palette,
-  ) {
-    _openRightTab(_RightTab.addSegment);
-  }
-
-  Widget _buildAddSegmentContent(EditorController c, AppPalette palette) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            "ADD SEGMENT",
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _drawerSegmentIcon(
-                icon: LucideIcons.pencil,
-                label: 'Line',
-                color: kToolColor,
-                onTap: () {
-                  c.addSegment('line');
-                  Navigator.of(context).pop();
-                },
-                palette: palette,
-              ),
-              _drawerSegmentIcon(
-                icon: LucideIcons.circle,
-                label: 'Circle',
-                color: kToolColor,
-                onTap: () {
-                  c.addSegment('circle');
-                  Navigator.of(context).pop();
-                },
-                palette: palette,
-              ),
-              _drawerSegmentIcon(
-                icon: LucideIcons.image,
-                label: 'Image',
-                color: kToolColor,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _pickAndAddImageSegment(c);
-                },
-                palette: palette,
-              ),
-            ],
-          ),
-          const Divider(height: 24, thickness: 1),
-          _FigureLibrary(
-            controller: c,
-            palette: palette,
-            onClose: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _drawerSegmentIcon({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-    required AppPalette palette,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        OverlayCapsule(
-          padding: const EdgeInsets.all(4),
-          child: SizedBox(
-            width: 36,
-            height: 36,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(10),
-              child: Icon(icon, size: 20, color: color),
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(color: palette.textSecondary, fontSize: 9),
-        ),
-      ],
-    );
-  }
-
   Widget _buildDrawer(EditorController c, AppPalette palette) {
     final tab = _rightTab ?? _RightTab.inspector;
     return Drawer(
@@ -552,9 +457,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ? "Properties"
                         : tab == _RightTab.settings
                         ? "Animation Settings"
-                        : tab == _RightTab.layers
-                        ? "Layers"
-                        : "Add Segment & Figure",
+                        : "Layers",
                     style: TextStyle(
                       color: palette.text,
                       fontSize: 14,
@@ -576,7 +479,6 @@ class _EditorScreenState extends State<EditorScreen> {
               _RightTab.inspector => SegmentInspector(controller: c),
               _RightTab.settings => AnimationSettingsPanel(controller: c),
               _RightTab.layers => LayerPanel(controller: c),
-              _RightTab.addSegment => _buildAddSegmentContent(c, palette),
             },
           ),
         ],
@@ -597,6 +499,107 @@ class _EditorScreenState extends State<EditorScreen> {
             c.figure.getSegment(c.selectedSegmentId!) != null;
         return _buildScaffold(context, c, palette, canFlip);
       },
+    );
+  }
+
+  /// Undo/redo buttons (with divider) for the side tools.
+  Widget _buildUndoRedoButtons(EditorController c) {
+    final palette = Theme.of(context).appColors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(height: 1, width: 24, color: palette.border),
+        const SizedBox(height: 8),
+        Tooltip(
+          message: 'Undo',
+          child: EditorIconButton(
+            icon: LucideIcons.undo,
+            disabled: !c.canUndo,
+            onTap: c.undo,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Tooltip(
+          message: 'Redo',
+          child: EditorIconButton(
+            icon: LucideIcons.redo,
+            disabled: !c.canRedo,
+            onTap: c.redo,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Menu drawer button at the very top of the side tools.
+  Widget _buildMenuButton() {
+    return Tooltip(
+      message: 'Menu',
+      child: EditorIconButton(
+        icon: LucideIcons.menu,
+        onTap: () => _scaffoldKey.currentState?.openDrawer(),
+      ),
+    );
+  }
+
+  /// Add Figure button in the side tools (right below Menu): toggles the
+  /// sub side panel — clicking it again closes the panel.
+  Widget _buildAddFigureButton() {
+    return Tooltip(
+      message: 'Add Figure',
+      child: EditorIconButton(
+        icon: LucideIcons.folder_plus,
+        color: kToolColor,
+        active: _showAddPanel,
+        onTap: () => setState(() {
+          _showAddPanel = !_showAddPanel;
+          // Only one sub can be active: opening Add Figure closes the
+          // figure-mode sub-tools column.
+          if (_showAddPanel) _showSideContent = false;
+        }),
+      ),
+    );
+  }
+
+  /// Figure-mode tab tap: selects the tab, or closes the sub-tools column
+  /// when the already-active tab is tapped again. Opening a tab also closes
+  /// the Add Figure sub panel — only one sub can be active at a time.
+  void _selectSideTab(int i) {
+    setState(() {
+      if (_sideTab == i && _showSideContent) {
+        _showSideContent = false;
+      } else {
+        _sideTab = i;
+        _showSideContent = true;
+        _showAddPanel = false;
+      }
+    });
+  }
+
+  /// Sub side panel opened by the Add Figure button: its root lists the
+  /// groups, and clicking a group swaps the panel to that group's contents.
+  Widget _buildAddFigurePanel(double maxHeight) {
+    final pad = MediaQuery.paddingOf(context);
+    final c = widget.controller;
+    return SizedBox(
+      width: 220,
+      height: maxHeight,
+      child: SideToolPanel(
+        padding: EdgeInsets.only(
+          top: 56 + pad.top,
+          bottom: 4 + pad.bottom,
+          left: 4,
+          right: 4,
+        ),
+        child: _FigureLibrary(
+          controller: c,
+          palette: Theme.of(context).appColors,
+          onClose: () {
+            if (mounted) setState(() => _showAddPanel = false);
+          },
+          onPickImage: () => _pickAndAddImageSegment(c),
+        ),
+      ),
     );
   }
 
@@ -621,47 +624,16 @@ class _EditorScreenState extends State<EditorScreen> {
         children: [
           Positioned.fill(child: FigureCanvas(controller: c)),
 
-          // Top unified bar (Back button, Add menu, and Right actions).
+          // Top floating bar: more button (right) only. (Menu and Add
+          // Figure live at the top of the side tools now.)
           Positioned(
             top: 4 + pad.top,
             left: 4 + pad.left,
             right: 4 + pad.right,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Left: Back + Add Segment menu.
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    OverlayCapsule(
-                      padding: const EdgeInsets.all(4),
-                      child: SizedBox(
-                        width: 40,
-                        height: 40,
-                        child: InkWell(
-                          onTap: () => _scaffoldKey.currentState?.openDrawer(),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Icon(
-                            LucideIcons.menu,
-                            size: 20,
-                            color: palette.text,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    OverlayCapsule(
-                      padding: const EdgeInsets.all(4),
-                      child: EditorIconButton(
-                        icon: LucideIcons.folder_plus,
-                        color: kToolColor,
-                        onTap: () => _showAddMenuSheet(context, c, palette),
-                      ),
-                    ),
-                  ],
-                ),
-
                 // Right: More (zoom) menu.
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -771,247 +743,418 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
 
-          // Left sidebar — 5-tab system (Figure) or 1-capsule system (Animate/Preset)
+          // Left sidebar — normal docked panel flush with the left edge.
+          // Figure mode: tabs 0-4 + Panels group (6). Animate mode: Figure
+          // Properties group (5) + Panels group (6). Column 2 holds the
+          // active tab's sub-tools. (There is no right sidebar anymore:
+          // its tools live in the Panels group on this left sidebar.)
+          // Full-height; top padding is just the status-bar/notch inset.
+          // (The Add Figure panel keeps extra top clearance because its
+          // width overlaps the centered floating tool capsule.)
           Positioned(
-            top: 56 + pad.top,
-            bottom: 56 + pad.bottom,
-            left: 4 + pad.left,
+            top: 0,
+            bottom: 0,
+            left: 0,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final maxHeight = constraints.maxHeight;
                 return c.isAnimateMode
-                    ? SizedBox(
-                        height: maxHeight,
-                        child: OverlayCapsule(
-                          padding: const EdgeInsets.all(4),
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Tooltip(
-                                  message: 'Delete / Visibility',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.trash,
-                                    color: kToolColor,
-                                    disabled:
-                                        c.selectedPointIndex == null &&
-                                        c.selectedSegmentId == null,
-                                    onTap: () {
-                                      final ptIdx =
-                                          c.selectedPointIndex ??
-                                          (c.selectedSegmentId != null
-                                              ? c.figure
-                                                    .getSegment(
-                                                      c.selectedSegmentId!,
-                                                    )
-                                                    ?.point1Index
-                                              : null);
-                                      if (ptIdx != null) {
-                                        final comp = c.figure
-                                            .connectedComponent(ptIdx);
-                                        final root = c.figure.rootIndices
-                                            .firstWhere(
-                                              (r) => comp.contains(r),
-                                              orElse: () => -1,
-                                            );
-                                        if (root != -1) {
-                                          if (c.isAnimateMode) {
-                                            c.hideFigureAtCurrentFrame(ptIdx);
-                                          } else {
-                                            c.removeFigureAt(root);
-                                          }
-                                        }
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Tooltip(
-                                  message: 'Attach Figure',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.link,
-                                    color: kToolColor,
-                                    active: c.activeTool == EditorTool.attach,
-                                    onTap: () {
-                                      c.setTool(
-                                        c.activeTool == EditorTool.attach
-                                            ? EditorTool.rotate
-                                            : EditorTool.attach,
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Tooltip(
-                                  message: 'Center Figure',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.focus,
-                                    color: kToolColor,
-                                    disabled:
-                                        c.selectedPointIndex == null &&
-                                        c.selectedSegmentId == null,
-                                    onTap: () {
-                                      final ptIdx =
-                                          c.selectedPointIndex ??
-                                          (c.selectedSegmentId != null
-                                              ? c.figure
-                                                    .getSegment(
-                                                      c.selectedSegmentId!,
-                                                    )
-                                                    ?.point1Index
-                                              : null);
-                                      if (ptIdx != null) {
-                                        c.centerFigureAt(ptIdx);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Tooltip(
-                                  message: 'Opacity',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.droplet,
-                                    color: kToolColor,
-                                    disabled:
-                                        c.selectedPointIndex == null &&
-                                        c.selectedSegmentId == null,
-                                    onTap: () {
-                                      final ptIdx = c.selectedFigurePoint();
-                                      if (ptIdx != null) {
-                                        _showOpacitySlider(c, ptIdx);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Builder(
-                                  builder: (btnCtx) {
-                                    final ptIdx = c.selectedFigurePoint();
-                                    final hasSelection =
-                                        ptIdx != null &&
-                                        ptIdx >= 0 &&
-                                        ptIdx < c.figure.points.length;
-                                    final cur = hasSelection
-                                        ? c.figureColorOverrideAt(ptIdx)
-                                        : null;
-                                    return Tooltip(
-                                      message: hasSelection
-                                          ? (cur != null
-                                                ? 'Figure Color (tap to change, long-press to clear)'
-                                                : 'Figure Color')
-                                          : 'Figure Color',
-                                      child: GestureDetector(
-                                        onLongPress: hasSelection
-                                            ? () => c.clearFigureColorOverride(
-                                                ptIdx,
-                                              )
-                                            : null,
-                                        child: ColorCircle(
-                                          color:
-                                              parseHexColor(cur) ??
-                                              const Color(0xFF8B5CF6),
-                                          disabled: !hasSelection,
-                                          onTap: hasSelection
-                                              ? () async {
-                                                  final Color? picked =
-                                                      await showColorPickerSheet(
-                                                        btnCtx,
-                                                        parseHexColor(cur) ??
-                                                            const Color(
-                                                              0xFF8B5CF6,
-                                                            ),
-                                                      );
-                                                  if (picked != null) {
-                                                    c.setFigureColorOverride(
-                                                      ptIdx,
-                                                      colorToHex(picked),
-                                                    );
-                                                  }
-                                                }
-                                              : null,
-                                        ),
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: maxHeight,
+                            child: SideToolPanel(
+                              padding: EdgeInsets.only(
+                                top: 4 + pad.top,
+                                bottom: 4 + pad.bottom,
+                                left: 4 + pad.left,
+                                right: 4,
+                              ),
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildMenuButton(),
+                                    const SizedBox(height: 4),
+                                    _buildAddFigureButton(),
+                                    const SizedBox(height: 8),
+                                    // Group tab: tools that change figure
+                                    // properties, as sub-tools in column 2.
+                                    Tooltip(
+                                      message: 'Figure Properties',
+                                      child: EditorIconButton(
+                                        icon: LucideIcons.accessibility,
+                                        color: kToolColor,
+                                        active:
+                                            _sideTab == 5 && _showSideContent,
+                                        onTap: () => _selectSideTab(5),
                                       ),
-                                    );
-                                  },
+                                    ),
+                                    const SizedBox(height: 4),
+                                    // Group tab: panels formerly docked on
+                                    // the right sidebar, as sub-tools.
+                                    Tooltip(
+                                      message: 'Panels',
+                                      child: EditorIconButton(
+                                        icon: LucideIcons.layout_dashboard,
+                                        color: kToolColor,
+                                        active:
+                                            _sideTab == 6 && _showSideContent,
+                                        onTap: () => _selectSideTab(6),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    _buildUndoRedoButtons(c),
+                                  ],
                                 ),
-                                const SizedBox(height: 4),
-                                Tooltip(
-                                  message: 'Copy Pose',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.copy,
-                                    color: kToolColor,
-                                    onTap: () {
-                                      c.copyFrame(c.currentTime);
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Pose copied',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          backgroundColor: Color(0xFF22C55E),
-                                          duration: Duration(seconds: 1),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Tooltip(
-                                  message: 'Paste Pose',
-                                  child: EditorIconButton(
-                                    icon: LucideIcons.clipboard_paste,
-                                    color: kToolColor,
-                                    disabled: !c.hasCopiedFrame,
-                                    onTap: () {
-                                      c.pasteFrame(c.currentTime);
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Pose pasted',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          backgroundColor: Color(0xFF22C55E),
-                                          duration: Duration(seconds: 1),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
+                          // Column 2: sub-tools of the active group tab.
+                          if (_showSideContent &&
+                              (_sideTab == 5 || _sideTab == 6))
+                            SizedBox(
+                              height: maxHeight,
+                              child: SideToolPanel(
+                                padding: EdgeInsets.only(
+                                  top: 4 + pad.top,
+                                  bottom: 4 + pad.bottom,
+                                  left: 4,
+                                  right: 4,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: _sideTab == 6
+                                      ? Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Tooltip(
+                                              message: 'Frames',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.layout_grid,
+                                                color: kToolColor,
+                                                onTap: () =>
+                                                    Navigator.of(context).push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            FramesScreen(
+                                                              controller: c,
+                                                            ),
+                                                      ),
+                                                    ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Animation Settings',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.settings,
+                                                color: kToolColor,
+                                                active:
+                                                    _rightTab ==
+                                                    _RightTab.settings,
+                                                onTap: () => _openRightTab(
+                                                  _RightTab.settings,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Properties',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons
+                                                    .sliders_horizontal,
+                                                color: kToolColor,
+                                                active:
+                                                    _rightTab ==
+                                                    _RightTab.inspector,
+                                                onTap: () => _openRightTab(
+                                                  _RightTab.inspector,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Tooltip(
+                                              message: 'Delete / Visibility',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.trash,
+                                                color: kToolColor,
+                                                disabled:
+                                                    c.selectedPointIndex ==
+                                                        null &&
+                                                    c.selectedSegmentId == null,
+                                                onTap: () {
+                                                  final ptIdx =
+                                                      c.selectedPointIndex ??
+                                                      (c.selectedSegmentId !=
+                                                              null
+                                                          ? c.figure
+                                                                .getSegment(
+                                                                  c.selectedSegmentId!,
+                                                                )
+                                                                ?.point1Index
+                                                          : null);
+                                                  if (ptIdx != null) {
+                                                    final comp = c.figure
+                                                        .connectedComponent(
+                                                          ptIdx,
+                                                        );
+                                                    final root = c
+                                                        .figure
+                                                        .rootIndices
+                                                        .firstWhere(
+                                                          (r) =>
+                                                              comp.contains(r),
+                                                          orElse: () => -1,
+                                                        );
+                                                    if (root != -1) {
+                                                      if (c.isAnimateMode) {
+                                                        c.hideFigureAtCurrentFrame(
+                                                          ptIdx,
+                                                        );
+                                                      } else {
+                                                        c.removeFigureAt(root);
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Attach Figure',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.link,
+                                                color: kToolColor,
+                                                active:
+                                                    c.activeTool ==
+                                                    EditorTool.attach,
+                                                onTap: () {
+                                                  c.setTool(
+                                                    c.activeTool ==
+                                                            EditorTool.attach
+                                                        ? EditorTool.rotate
+                                                        : EditorTool.attach,
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Center Figure',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.focus,
+                                                color: kToolColor,
+                                                disabled:
+                                                    c.selectedPointIndex ==
+                                                        null &&
+                                                    c.selectedSegmentId == null,
+                                                onTap: () {
+                                                  final ptIdx =
+                                                      c.selectedPointIndex ??
+                                                      (c.selectedSegmentId !=
+                                                              null
+                                                          ? c.figure
+                                                                .getSegment(
+                                                                  c.selectedSegmentId!,
+                                                                )
+                                                                ?.point1Index
+                                                          : null);
+                                                  if (ptIdx != null) {
+                                                    c.centerFigureAt(ptIdx);
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Opacity',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.droplet,
+                                                color: kToolColor,
+                                                disabled:
+                                                    c.selectedPointIndex ==
+                                                        null &&
+                                                    c.selectedSegmentId == null,
+                                                onTap: () {
+                                                  final ptIdx = c
+                                                      .selectedFigurePoint();
+                                                  if (ptIdx != null) {
+                                                    _showOpacitySlider(
+                                                      c,
+                                                      ptIdx,
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Builder(
+                                              builder: (btnCtx) {
+                                                final ptIdx = c
+                                                    .selectedFigurePoint();
+                                                final hasSelection =
+                                                    ptIdx != null &&
+                                                    ptIdx >= 0 &&
+                                                    ptIdx <
+                                                        c.figure.points.length;
+                                                final cur = hasSelection
+                                                    ? c.figureColorOverrideAt(
+                                                        ptIdx,
+                                                      )
+                                                    : null;
+                                                return Tooltip(
+                                                  message: hasSelection
+                                                      ? (cur != null
+                                                            ? 'Figure Color (tap to change, long-press to clear)'
+                                                            : 'Figure Color')
+                                                      : 'Figure Color',
+                                                  child: GestureDetector(
+                                                    onLongPress: hasSelection
+                                                        ? () => c
+                                                              .clearFigureColorOverride(
+                                                                ptIdx,
+                                                              )
+                                                        : null,
+                                                    child: ColorCircle(
+                                                      color:
+                                                          parseHexColor(cur) ??
+                                                          const Color(
+                                                            0xFF8B5CF6,
+                                                          ),
+                                                      disabled: !hasSelection,
+                                                      onTap: hasSelection
+                                                          ? () async {
+                                                              final Color?
+                                                              picked = await showColorPickerSheet(
+                                                                btnCtx,
+                                                                parseHexColor(
+                                                                      cur,
+                                                                    ) ??
+                                                                    const Color(
+                                                                      0xFF8B5CF6,
+                                                                    ),
+                                                              );
+                                                              if (picked !=
+                                                                  null) {
+                                                                c.setFigureColorOverride(
+                                                                  ptIdx,
+                                                                  colorToHex(
+                                                                    picked,
+                                                                  ),
+                                                                );
+                                                              }
+                                                            }
+                                                          : null,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Copy Pose',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.copy,
+                                                color: kToolColor,
+                                                onTap: () {
+                                                  c.copyFrame(c.currentTime);
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Pose copied',
+                                                        style: TextStyle(
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
+                                                      backgroundColor: Color(
+                                                        0xFF22C55E,
+                                                      ),
+                                                      duration: Duration(
+                                                        seconds: 1,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Paste Pose',
+                                              child: EditorIconButton(
+                                                icon:
+                                                    LucideIcons.clipboard_paste,
+                                                color: kToolColor,
+                                                disabled: !c.hasCopiedFrame,
+                                                onTap: () {
+                                                  c.pasteFrame(c.currentTime);
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Pose pasted',
+                                                        style: TextStyle(
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
+                                                      backgroundColor: Color(
+                                                        0xFF22C55E,
+                                                      ),
+                                                      duration: Duration(
+                                                        seconds: 1,
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ),
+                            ),
+                          if (_showAddPanel) _buildAddFigurePanel(maxHeight),
+                        ],
                       )
                     : Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Capsule 1: Tab icons (always 5 tabs visible)
+                          // Column 1: Tab icons (5 figure tabs + Panels)
                           SizedBox(
                             height: maxHeight,
-                            child: OverlayCapsule(
-                              padding: const EdgeInsets.all(4),
+                            child: SideToolPanel(
+                              padding: EdgeInsets.only(
+                                top: 4 + pad.top,
+                                bottom: 4 + pad.bottom,
+                                left: 4 + pad.left,
+                                right: 4,
+                              ),
                               child: SingleChildScrollView(
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    _buildMenuButton(),
+                                    const SizedBox(height: 4),
+                                    _buildAddFigureButton(),
+                                    const SizedBox(height: 8),
                                     // Tab 0: Draw Tools
                                     Tooltip(
                                       message: 'Draw Tools',
                                       child: EditorIconButton(
                                         icon: LucideIcons.pencil,
                                         color: kToolColor,
-                                        active: _sideTab == 0,
-                                        onTap: () =>
-                                            setState(() => _sideTab = 0),
+                                        active:
+                                            _sideTab == 0 && _showSideContent,
+                                        onTap: () => _selectSideTab(0),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
@@ -1021,9 +1164,9 @@ class _EditorScreenState extends State<EditorScreen> {
                                       child: EditorIconButton(
                                         icon: LucideIcons.layout_grid,
                                         color: kToolColor,
-                                        active: _sideTab == 1,
-                                        onTap: () =>
-                                            setState(() => _sideTab = 1),
+                                        active:
+                                            _sideTab == 1 && _showSideContent,
+                                        onTap: () => _selectSideTab(1),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
@@ -1033,9 +1176,9 @@ class _EditorScreenState extends State<EditorScreen> {
                                       child: EditorIconButton(
                                         icon: LucideIcons.pen_tool,
                                         color: kToolColor,
-                                        active: _sideTab == 2,
-                                        onTap: () =>
-                                            setState(() => _sideTab = 2),
+                                        active:
+                                            _sideTab == 2 && _showSideContent,
+                                        onTap: () => _selectSideTab(2),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
@@ -1045,9 +1188,9 @@ class _EditorScreenState extends State<EditorScreen> {
                                       child: EditorIconButton(
                                         icon: LucideIcons.palette,
                                         color: kToolColor,
-                                        active: _sideTab == 3,
-                                        onTap: () =>
-                                            setState(() => _sideTab = 3),
+                                        active:
+                                            _sideTab == 3 && _showSideContent,
+                                        onTap: () => _selectSideTab(3),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
@@ -1057,641 +1200,634 @@ class _EditorScreenState extends State<EditorScreen> {
                                       child: EditorIconButton(
                                         icon: LucideIcons.layers,
                                         color: kToolColor,
-                                        active: _sideTab == 4,
-                                        onTap: () =>
-                                            setState(() => _sideTab = 4),
+                                        active:
+                                            _sideTab == 4 && _showSideContent,
+                                        onTap: () => _selectSideTab(4),
                                       ),
                                     ),
+                                    const SizedBox(height: 4),
+                                    // Tab 6: Panels group (Properties /
+                                    // Layers) — formerly the right sidebar.
+                                    Tooltip(
+                                      message: 'Panels',
+                                      child: EditorIconButton(
+                                        icon: LucideIcons.layout_dashboard,
+                                        color: kToolColor,
+                                        active:
+                                            _sideTab == 6 && _showSideContent,
+                                        onTap: () => _selectSideTab(6),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    _buildUndoRedoButtons(c),
                                   ],
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          // Capsule 2: Content based on active tab
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: maxHeight),
-                            child: OverlayCapsule(
-                              padding: const EdgeInsets.all(4),
-                              child: SingleChildScrollView(
-                                child: Builder(
-                                  builder: (btnCtx) {
-                                    final activeTool = c.activeTool;
-                                    final seg = c.selectedSegmentId != null
-                                        ? c.figure.getSegment(
-                                            c.selectedSegmentId!,
-                                          )
-                                        : null;
+                          // Column 2: Content based on active tab (hidden
+                          // when the active tab is tapped again).
+                          if (_showSideContent)
+                            SizedBox(
+                              height: maxHeight,
+                              child: SideToolPanel(
+                                padding: EdgeInsets.only(
+                                  top: 4 + pad.top,
+                                  bottom: 4 + pad.bottom,
+                                  left: 4,
+                                  right: 4,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Builder(
+                                    builder: (btnCtx) {
+                                      final activeTool = c.activeTool;
+                                      final seg = c.selectedSegmentId != null
+                                          ? c.figure.getSegment(
+                                              c.selectedSegmentId!,
+                                            )
+                                          : null;
 
-                                    if (_sideTab == 0) {
-                                      // ── Tab 0: Draw Tools (s=switch) Line, Circle, Image, None ──
-                                      return Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Tooltip(
-                                            message: 'Line Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.pencil,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool == EditorTool.line,
-                                              onTap: () {
-                                                c.setTool(EditorTool.line);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Circle Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.circle,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool ==
-                                                  EditorTool.circle,
-                                              onTap: () {
-                                                c.setTool(EditorTool.circle);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Image Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.image,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool ==
-                                                  EditorTool.image,
-                                              onTap: () {
-                                                c.setTool(EditorTool.image);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Text Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.type,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool == EditorTool.text,
-                                              onTap: () {
-                                                c.setTool(EditorTool.text);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'None Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.eye_off,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool == EditorTool.none,
-                                              onTap: () {
-                                                c.setTool(EditorTool.none);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Container(
-                                            height: 1,
-                                            width: 24,
-                                            color: Theme.of(
-                                              context,
-                                            ).appColors.border,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Tooltip(
-                                            message: 'Join Tool',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons
-                                                  .git_commit_vertical,
-                                              color: kToolColor,
-                                              active:
-                                                  activeTool == EditorTool.join,
-                                              onTap: () {
-                                                c.setTool(EditorTool.join);
-                                                setState(() {});
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    } else if (_sideTab == 1) {
-                                      // ── Tab 1: Type Tools (s=switch) change selected segment type ──
-                                      final segType = seg?.type ?? 'line';
-                                      return Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Tooltip(
-                                            message: 'Type: Line',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.pencil,
-                                              color: kToolColor,
-                                              active: segType == 'line',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(() {
-                                                  seg.type = 'line';
-                                                  seg.filled = true;
-                                                });
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Type: Circle',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.circle,
-                                              color: kToolColor,
-                                              active: segType == 'circle',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(() {
-                                                  seg.type = 'circle';
-                                                  seg.filled = false;
-                                                });
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Type: Image',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.image,
-                                              color: kToolColor,
-                                              active: segType == 'image',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(() {
-                                                  seg.type = 'image';
-                                                  seg.filled = true;
-                                                });
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Type: Text',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.type,
-                                              color: kToolColor,
-                                              active: segType == 'text',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(() {
-                                                  seg.type = 'text';
-                                                  seg.filled = false;
-                                                });
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Type: None',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.eye_off,
-                                              color: kToolColor,
-                                              active: segType == 'none',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(() {
-                                                  seg.type = 'none';
-                                                  seg.filled = false;
-                                                });
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    } else if (_sideTab == 2) {
-                                      // ── Tab 2: Linejoin Tools (s=switch) Round, Miter, Bevel ──
-                                      final cap = seg?.lineCap ?? 'round';
-                                      return Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Tooltip(
-                                            message: 'Round',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.circle,
-                                              color: kToolColor,
-                                              active: cap == 'round',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(
-                                                  () => seg.lineCap = 'round',
-                                                );
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Square',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.square,
-                                              color: kToolColor,
-                                              active: cap == 'square',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(
-                                                  () => seg.lineCap = 'square',
-                                                );
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Butt',
-                                            child: EditorIconButton(
-                                              icon: LucideIcons.minus,
-                                              color: kToolColor,
-                                              active: cap == 'butt',
-                                              disabled: seg == null,
-                                              onTap: () {
-                                                if (seg == null) return;
-                                                setState(
-                                                  () => seg.lineCap = 'butt',
-                                                );
-                                                c.forceUpdate();
-                                                c.pushHistory();
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    } else if (_sideTab == 3) {
-                                      // ── Tab 3: Appearance Tools ──
-                                      // Collect cycle fills relevant to selected segment
-                                      final List<MapEntry<String, CycleFill>>
-                                      segCycles = [];
-                                      if (seg != null) {
-                                        c.figure.cycleFills.forEach((key, cf) {
-                                          final pts = key
-                                              .split(',')
-                                              .map((p) => int.tryParse(p) ?? -1)
-                                              .toList();
-                                          if (pts.contains(seg.point1Index) &&
-                                              pts.contains(seg.point2Index)) {
-                                            segCycles.add(MapEntry(key, cf));
-                                          }
-                                        });
-                                      }
-                                      return Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          // Image replace (if image type)
-                                          if (seg != null &&
-                                              seg.type == 'image') ...[
+                                      if (_sideTab == 0) {
+                                        // ── Tab 0: Draw Tools (s=switch) Line, Circle, Image, None ──
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
                                             Tooltip(
-                                              message: 'Replace Image',
+                                              message: 'Line Tool',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.pencil,
+                                                color: kToolColor,
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.line,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.line);
+                                                  setState(() {});
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Circle Tool',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.circle,
+                                                color: kToolColor,
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.circle,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.circle);
+                                                  setState(() {});
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Image Tool',
                                               child: EditorIconButton(
                                                 icon: LucideIcons.image,
                                                 color: kToolColor,
-                                                onTap: () async {
-                                                  try {
-                                                    final result =
-                                                        await FilePicker.pickFiles(
-                                                          type: FileType.image,
-                                                          withData: true,
-                                                        );
-                                                    if (result != null &&
-                                                        result
-                                                            .files
-                                                            .isNotEmpty) {
-                                                      final bytes = result
-                                                          .files
-                                                          .first
-                                                          .bytes;
-                                                      if (bytes != null) {
-                                                        final ext =
-                                                            result
-                                                                .files
-                                                                .first
-                                                                .extension ??
-                                                            'png';
-                                                        final b64 =
-                                                            base64Encode(bytes);
-                                                        final dataUri =
-                                                            'data:image/$ext;base64,$b64';
-                                                        setState(() {
-                                                          if (seg
-                                                              .imageDataList
-                                                              .isEmpty) {
-                                                            seg.imageDataList
-                                                                .add(dataUri);
-                                                            seg.activeImageIndex =
-                                                                0;
-                                                          } else {
-                                                            seg.imageDataList[seg
-                                                                    .activeImageIndex] =
-                                                                dataUri;
-                                                          }
-                                                        });
-                                                        c.forceUpdate();
-                                                        c.pushHistory();
-                                                      }
-                                                    }
-                                                  } catch (err) {
-                                                    debugPrint(
-                                                      "Error replacing image: $err",
-                                                    );
-                                                  }
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.image,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.image);
+                                                  setState(() {});
                                                 },
                                               ),
                                             ),
                                             const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Text Tool',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.type,
+                                                color: kToolColor,
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.text,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.text);
+                                                  setState(() {});
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'None Tool',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.eye_off,
+                                                color: kToolColor,
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.none,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.none);
+                                                  setState(() {});
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Container(
+                                              height: 1,
+                                              width: 24,
+                                              color: Theme.of(
+                                                context,
+                                              ).appColors.border,
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Tooltip(
+                                              message: 'Join Tool',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons
+                                                    .git_commit_vertical,
+                                                color: kToolColor,
+                                                active:
+                                                    activeTool ==
+                                                    EditorTool.join,
+                                                onTap: () {
+                                                  c.setTool(EditorTool.join);
+                                                  setState(() {});
+                                                },
+                                              ),
+                                            ),
                                           ],
-                                          // Stroke Color
-                                          Tooltip(
-                                            message: 'Stroke Color',
-                                            child: ColorCircle(
-                                              color: seg != null
-                                                  ? (parseHexColor(seg.color) ??
-                                                        const Color(0xFF22C55E))
-                                                  : const Color(0xFF22C55E),
-                                              disabled: seg == null,
-                                              onTap: () async {
-                                                if (seg == null) return;
-                                                final Color? picked =
-                                                    await showColorPickerSheet(
-                                                      btnCtx,
-                                                      parseHexColor(
-                                                            seg.color,
-                                                          ) ??
-                                                          Colors.black,
-                                                    );
-                                                if (picked != null) {
+                                        );
+                                      } else if (_sideTab == 1) {
+                                        // ── Tab 1: Type Tools (s=switch) change selected segment type ──
+                                        final segType = seg?.type ?? 'line';
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Tooltip(
+                                              message: 'Type: Line',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.pencil,
+                                                color: kToolColor,
+                                                active: segType == 'line',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
                                                   setState(() {
-                                                    seg.color = colorToHex(
-                                                      picked,
-                                                    );
+                                                    seg.type = 'line';
+                                                    seg.filled = true;
                                                   });
                                                   c.forceUpdate();
                                                   c.pushHistory();
-                                                }
-                                              },
-                                            ),
-                                          ),
-                                          // Fill Color (Circle Only)
-                                          if (seg != null &&
-                                              seg.type == 'circle') ...[
-                                            const SizedBox(height: 4),
-                                            Tooltip(
-                                              message: 'Fill Color',
-                                              child: ColorCircle(
-                                                color:
-                                                    parseHexColor(
-                                                      seg.fillColor,
-                                                    ) ??
-                                                    Colors.white,
-                                                onTap: () async {
-                                                  final Color? picked =
-                                                      await showColorPickerSheet(
-                                                        btnCtx,
-                                                        parseHexColor(
-                                                              seg.fillColor,
-                                                            ) ??
-                                                            Colors.white,
-                                                      );
-                                                  if (picked != null) {
-                                                    setState(() {
-                                                      seg.fillColor =
-                                                          colorToHex(picked);
-                                                      seg.filled = true;
-                                                    });
-                                                    c.forceUpdate();
-                                                    c.pushHistory();
-                                                  }
                                                 },
                                               ),
                                             ),
-                                          ],
-                                          // Cycle Fill Colors
-                                          for (final entry in segCycles) ...[
                                             const SizedBox(height: 4),
                                             Tooltip(
-                                              message: 'Cycle (${entry.key})',
-                                              child: ColorCircle(
-                                                color:
-                                                    parseHexColor(
-                                                      entry.value.fillColor,
-                                                    ) ??
-                                                    const Color(0xFF9CA3AF),
-                                                onTap: () async {
-                                                  final Color? picked =
-                                                      await showColorPickerSheet(
-                                                        btnCtx,
-                                                        parseHexColor(
-                                                              entry
-                                                                  .value
-                                                                  .fillColor,
-                                                            ) ??
-                                                            Colors.grey,
-                                                      );
-                                                  if (picked != null) {
-                                                    setState(() {
-                                                      entry.value.fillColor =
-                                                          colorToHex(picked);
-                                                      entry.value.filled = true;
-                                                    });
-                                                    c.forceUpdate();
-                                                    c.pushHistory();
-                                                  }
-                                                },
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      );
-                                    } else {
-                                      // ── Tab 4: Segment Tools ──
-                                      return Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          // Point lock mode
-                                          if (c.selectedPointIndex != null &&
-                                              c.selectedPointIndex! <
-                                                  c.figure.points.length) ...[
-                                            EditorIconButton(
-                                              icon:
-                                                  c.pointModes[c
-                                                          .selectedPointIndex] ==
-                                                      'static'
-                                                  ? LucideIcons.lock
-                                                  : LucideIcons.lock_open,
-                                              color: kToolColor,
-                                              active:
-                                                  c.pointModes[c
-                                                      .selectedPointIndex] ==
-                                                  'static',
-                                              onTap: () => c.togglePointMode(
-                                                c.selectedPointIndex!,
-                                              ),
-                                            ),
-                                          ] else ...[
-                                            const SizedBox(
-                                              width: 40,
-                                              height: 40,
-                                            ),
-                                          ],
-                                          const SizedBox(height: 4),
-                                          Tooltip(
-                                            message: 'Flip',
-                                            child: EditorIconButton(
-                                              icon:
-                                                  LucideIcons.arrow_left_right,
-                                              disabled: !canFlip,
-                                              onTap: _handleFlip,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          EditorIconButton(
-                                            icon: LucideIcons.chevron_up,
-                                            disabled: !canFlip,
-                                            onTap: _layerUp,
-                                          ),
-                                          const SizedBox(height: 4),
-                                          EditorIconButton(
-                                            icon: LucideIcons.chevron_down,
-                                            disabled: !canFlip,
-                                            onTap: _layerDown,
-                                          ),
-                                          if (seg != null &&
-                                              seg.type == 'text') ...[
-                                            const SizedBox(height: 4),
-                                            Tooltip(
-                                              message: 'Edit Text',
+                                              message: 'Type: Circle',
                                               child: EditorIconButton(
-                                                icon: LucideIcons.file_pen,
+                                                icon: LucideIcons.circle,
                                                 color: kToolColor,
-                                                onTap: () =>
-                                                    _editTextSegment(c, seg),
+                                                active: segType == 'circle',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(() {
+                                                    seg.type = 'circle';
+                                                    seg.filled = false;
+                                                  });
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Type: Image',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.image,
+                                                color: kToolColor,
+                                                active: segType == 'image',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(() {
+                                                    seg.type = 'image';
+                                                    seg.filled = true;
+                                                  });
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Type: Text',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.type,
+                                                color: kToolColor,
+                                                active: segType == 'text',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(() {
+                                                    seg.type = 'text';
+                                                    seg.filled = false;
+                                                  });
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Type: None',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.eye_off,
+                                                color: kToolColor,
+                                                active: segType == 'none',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(() {
+                                                    seg.type = 'none';
+                                                    seg.filled = false;
+                                                  });
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
                                               ),
                                             ),
                                           ],
-                                        ],
-                                      );
-                                    }
-                                  },
+                                        );
+                                      } else if (_sideTab == 2) {
+                                        // ── Tab 2: Linejoin Tools (s=switch) Round, Miter, Bevel ──
+                                        final cap = seg?.lineCap ?? 'round';
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Tooltip(
+                                              message: 'Round',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.circle,
+                                                color: kToolColor,
+                                                active: cap == 'round',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(
+                                                    () => seg.lineCap = 'round',
+                                                  );
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Square',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.square,
+                                                color: kToolColor,
+                                                active: cap == 'square',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(
+                                                    () =>
+                                                        seg.lineCap = 'square',
+                                                  );
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Butt',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.minus,
+                                                color: kToolColor,
+                                                active: cap == 'butt',
+                                                disabled: seg == null,
+                                                onTap: () {
+                                                  if (seg == null) return;
+                                                  setState(
+                                                    () => seg.lineCap = 'butt',
+                                                  );
+                                                  c.forceUpdate();
+                                                  c.pushHistory();
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      } else if (_sideTab == 3) {
+                                        // ── Tab 3: Appearance Tools ──
+                                        // Collect cycle fills relevant to selected segment
+                                        final List<MapEntry<String, CycleFill>>
+                                        segCycles = [];
+                                        if (seg != null) {
+                                          c.figure.cycleFills.forEach((
+                                            key,
+                                            cf,
+                                          ) {
+                                            final pts = key
+                                                .split(',')
+                                                .map(
+                                                  (p) => int.tryParse(p) ?? -1,
+                                                )
+                                                .toList();
+                                            if (pts.contains(seg.point1Index) &&
+                                                pts.contains(seg.point2Index)) {
+                                              segCycles.add(MapEntry(key, cf));
+                                            }
+                                          });
+                                        }
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            // Image replace (if image type)
+                                            if (seg != null &&
+                                                seg.type == 'image') ...[
+                                              Tooltip(
+                                                message: 'Replace Image',
+                                                child: EditorIconButton(
+                                                  icon: LucideIcons.image,
+                                                  color: kToolColor,
+                                                  onTap: () async {
+                                                    try {
+                                                      final result =
+                                                          await FilePicker.pickFiles(
+                                                            type:
+                                                                FileType.image,
+                                                            withData: true,
+                                                          );
+                                                      if (result != null &&
+                                                          result
+                                                              .files
+                                                              .isNotEmpty) {
+                                                        final bytes = result
+                                                            .files
+                                                            .first
+                                                            .bytes;
+                                                        if (bytes != null) {
+                                                          final ext =
+                                                              result
+                                                                  .files
+                                                                  .first
+                                                                  .extension ??
+                                                              'png';
+                                                          final b64 =
+                                                              base64Encode(
+                                                                bytes,
+                                                              );
+                                                          final dataUri =
+                                                              'data:image/$ext;base64,$b64';
+                                                          setState(() {
+                                                            if (seg
+                                                                .imageDataList
+                                                                .isEmpty) {
+                                                              seg.imageDataList
+                                                                  .add(dataUri);
+                                                              seg.activeImageIndex =
+                                                                  0;
+                                                            } else {
+                                                              seg.imageDataList[seg
+                                                                      .activeImageIndex] =
+                                                                  dataUri;
+                                                            }
+                                                          });
+                                                          c.forceUpdate();
+                                                          c.pushHistory();
+                                                        }
+                                                      }
+                                                    } catch (err) {
+                                                      debugPrint(
+                                                        "Error replacing image: $err",
+                                                      );
+                                                    }
+                                                  },
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                            ],
+                                            // Stroke Color
+                                            Tooltip(
+                                              message: 'Stroke Color',
+                                              child: ColorCircle(
+                                                color: seg != null
+                                                    ? (parseHexColor(
+                                                            seg.color,
+                                                          ) ??
+                                                          const Color(
+                                                            0xFF22C55E,
+                                                          ))
+                                                    : const Color(0xFF22C55E),
+                                                disabled: seg == null,
+                                                onTap: () async {
+                                                  if (seg == null) return;
+                                                  final Color? picked =
+                                                      await showColorPickerSheet(
+                                                        btnCtx,
+                                                        parseHexColor(
+                                                              seg.color,
+                                                            ) ??
+                                                            Colors.black,
+                                                      );
+                                                  if (picked != null) {
+                                                    setState(() {
+                                                      seg.color = colorToHex(
+                                                        picked,
+                                                      );
+                                                    });
+                                                    c.forceUpdate();
+                                                    c.pushHistory();
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                            // Fill Color (Circle Only)
+                                            if (seg != null &&
+                                                seg.type == 'circle') ...[
+                                              const SizedBox(height: 4),
+                                              Tooltip(
+                                                message: 'Fill Color',
+                                                child: ColorCircle(
+                                                  color:
+                                                      parseHexColor(
+                                                        seg.fillColor,
+                                                      ) ??
+                                                      Colors.white,
+                                                  onTap: () async {
+                                                    final Color? picked =
+                                                        await showColorPickerSheet(
+                                                          btnCtx,
+                                                          parseHexColor(
+                                                                seg.fillColor,
+                                                              ) ??
+                                                              Colors.white,
+                                                        );
+                                                    if (picked != null) {
+                                                      setState(() {
+                                                        seg.fillColor =
+                                                            colorToHex(picked);
+                                                        seg.filled = true;
+                                                      });
+                                                      c.forceUpdate();
+                                                      c.pushHistory();
+                                                    }
+                                                  },
+                                                ),
+                                              ),
+                                            ],
+                                            // Cycle Fill Colors
+                                            for (final entry in segCycles) ...[
+                                              const SizedBox(height: 4),
+                                              Tooltip(
+                                                message: 'Cycle (${entry.key})',
+                                                child: ColorCircle(
+                                                  color:
+                                                      parseHexColor(
+                                                        entry.value.fillColor,
+                                                      ) ??
+                                                      const Color(0xFF9CA3AF),
+                                                  onTap: () async {
+                                                    final Color? picked =
+                                                        await showColorPickerSheet(
+                                                          btnCtx,
+                                                          parseHexColor(
+                                                                entry
+                                                                    .value
+                                                                    .fillColor,
+                                                              ) ??
+                                                              Colors.grey,
+                                                        );
+                                                    if (picked != null) {
+                                                      setState(() {
+                                                        entry.value.fillColor =
+                                                            colorToHex(picked);
+                                                        entry.value.filled =
+                                                            true;
+                                                      });
+                                                      c.forceUpdate();
+                                                      c.pushHistory();
+                                                    }
+                                                  },
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        );
+                                      } else if (_sideTab == 6) {
+                                        // ── Tab 6: Panels group sub-tools ──
+                                        // (formerly the right sidebar buttons;
+                                        // tapping one opens its drawer panel)
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Tooltip(
+                                              message: 'Properties',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons
+                                                    .sliders_horizontal,
+                                                color: kToolColor,
+                                                active:
+                                                    _rightTab ==
+                                                    _RightTab.inspector,
+                                                onTap: () => _openRightTab(
+                                                  _RightTab.inspector,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Layers',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons.layers,
+                                                color: kToolColor,
+                                                active:
+                                                    _rightTab ==
+                                                    _RightTab.layers,
+                                                onTap: () => _openRightTab(
+                                                  _RightTab.layers,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      } else {
+                                        // ── Tab 4: Segment Tools ──
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            // Point lock mode
+                                            if (c.selectedPointIndex != null &&
+                                                c.selectedPointIndex! <
+                                                    c.figure.points.length) ...[
+                                              EditorIconButton(
+                                                icon:
+                                                    c.pointModes[c
+                                                            .selectedPointIndex] ==
+                                                        'static'
+                                                    ? LucideIcons.lock
+                                                    : LucideIcons.lock_open,
+                                                color: kToolColor,
+                                                active:
+                                                    c.pointModes[c
+                                                        .selectedPointIndex] ==
+                                                    'static',
+                                                onTap: () => c.togglePointMode(
+                                                  c.selectedPointIndex!,
+                                                ),
+                                              ),
+                                            ] else ...[
+                                              const SizedBox(
+                                                width: 40,
+                                                height: 40,
+                                              ),
+                                            ],
+                                            const SizedBox(height: 4),
+                                            Tooltip(
+                                              message: 'Flip',
+                                              child: EditorIconButton(
+                                                icon: LucideIcons
+                                                    .arrow_left_right,
+                                                disabled: !canFlip,
+                                                onTap: _handleFlip,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            EditorIconButton(
+                                              icon: LucideIcons.chevron_up,
+                                              disabled: !canFlip,
+                                              onTap: _layerUp,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            EditorIconButton(
+                                              icon: LucideIcons.chevron_down,
+                                              disabled: !canFlip,
+                                              onTap: _layerDown,
+                                            ),
+                                            if (seg != null &&
+                                                seg.type == 'text') ...[
+                                              const SizedBox(height: 4),
+                                              Tooltip(
+                                                message: 'Edit Text',
+                                                child: EditorIconButton(
+                                                  icon: LucideIcons.file_pen,
+                                                  color: kToolColor,
+                                                  onTap: () =>
+                                                      _editTextSegment(c, seg),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        );
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          if (_showAddPanel) _buildAddFigurePanel(maxHeight),
                         ],
                       );
               },
-            ),
-          ),
-
-          // Right sidebar.
-          Positioned(
-            top: 56 + pad.top,
-            bottom: 56 + pad.bottom,
-            right: 4 + pad.right,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-                  child: OverlayCapsule(
-                    padding: const EdgeInsets.all(4),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (c.isAnimateMode)
-                            EditorIconButton(
-                              icon: LucideIcons.layout_grid,
-                              color: kToolColor,
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => FramesScreen(controller: c),
-                                ),
-                              ),
-                            ),
-                          if (c.isAnimateMode)
-                            EditorIconButton(
-                              icon: LucideIcons.settings,
-                              color: kToolColor,
-                              active: _rightTab == _RightTab.settings,
-                              onTap: () => _openRightTab(_RightTab.settings),
-                            ),
-                          EditorIconButton(
-                            icon: LucideIcons.sliders_horizontal,
-                            color: kToolColor,
-                            active: _rightTab == _RightTab.inspector,
-                            onTap: () => _openRightTab(_RightTab.inspector),
-                          ),
-                          EditorIconButton(
-                            icon: LucideIcons.layers,
-                            color: kToolColor,
-                            active: _rightTab == _RightTab.layers,
-                            onTap: () => _openRightTab(_RightTab.layers),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          // Bottom-left undo/redo
-          Positioned(
-            bottom: 4 + pad.bottom,
-            left: 4 + pad.left,
-            child: OverlayCapsule(
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Tooltip(
-                    message: 'Undo',
-                    child: EditorIconButton(
-                      icon: LucideIcons.undo,
-                      disabled: !c.canUndo,
-                      onTap: c.undo,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: 'Redo',
-                    child: EditorIconButton(
-                      icon: LucideIcons.redo,
-                      disabled: !c.canRedo,
-                      onTap: c.redo,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
 

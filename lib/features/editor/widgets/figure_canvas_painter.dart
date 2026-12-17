@@ -1197,6 +1197,13 @@ class FigureCanvasPainter extends CustomPainter {
   // Points
   // -------------------------------------------------------------------------
 
+  /// Selected variant of a point's own inactive colour: same hue family,
+  /// lightened toward white so the selected point is distinguishable from
+  /// an inactive one without losing its meaning (e.g. a selected root
+  /// point is light red, not the yellow used for every selection before).
+  Color _selectedPointVariant(Color color) =>
+      Color.lerp(color, Colors.white, 0.55)!;
+
   void _paintPoints(Canvas canvas) {
     final z = c.camera.zoom;
     for (var i = 0; i < fig.points.length; i++) {
@@ -1212,20 +1219,23 @@ class FigureCanvasPainter extends CustomPainter {
               : 5) /
           z;
       final isRoot = fig.rootIndices.contains(i);
-      final Color fill;
-      if (sel) {
-        fill = const Color(0xFFFACC15);
-      } else if (multi) {
-        fill = const Color(0xFF22D3EE); // cyan for multi-selected points
+      // Inactive colour by point kind. The selected point keeps this same
+      // colour family (root stays red, attached stays orange, ...), only
+      // lightened toward white so it is clearly the selected variant and
+      // never identical to the inactive colour.
+      final Color baseFill;
+      if (multi) {
+        baseFill = const Color(0xFF22D3EE); // cyan for multi-selected points
       } else if (pt.isAttached) {
-        fill = const Color(0xFFF97316); // orange for attached pivot
+        baseFill = const Color(0xFFF97316); // orange for attached pivot
       } else if (isRoot) {
-        fill = const Color(0xFFEF4444);
+        baseFill = const Color(0xFFEF4444);
       } else if (c.pointModes[i] == 'static') {
-        fill = const Color(0xFF6B7280);
+        baseFill = const Color(0xFF6B7280);
       } else {
-        fill = const Color(0xFF0EA5E9);
+        baseFill = const Color(0xFF0EA5E9);
       }
+      final fill = sel ? _selectedPointVariant(baseFill) : baseFill;
       canvas.drawCircle(Offset(pt.x, pt.y), r, Paint()..color = fill);
       canvas.drawCircle(
         Offset(pt.x, pt.y),

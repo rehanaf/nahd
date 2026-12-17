@@ -22,18 +22,22 @@ class _ExportOptions {
   });
 }
 
-/// Nested figure library shown in the Add Segment drawer. It lists every saved
-/// Figure project (grouped by the same groups used on the main menu) plus the
-/// built-in templates, so figures added elsewhere actually show up here.
+/// Figure library shown in the Add Figure sub side panel. The panel contains
+/// nothing but a list of icon+name rows: at the root only groups (Basic
+/// Shape first, then the saved figure groups, My Figures, and Default);
+/// clicking a group replaces the list with that group's contents. Basic
+/// Shape's contents are the Line/Circle/Image segment tools.
 class _FigureLibrary extends StatefulWidget {
   final EditorController controller;
   final AppPalette palette;
   final VoidCallback onClose;
+  final VoidCallback? onPickImage;
 
   const _FigureLibrary({
     required this.controller,
     required this.palette,
     required this.onClose,
+    this.onPickImage,
   });
 
   @override
@@ -41,9 +45,12 @@ class _FigureLibrary extends StatefulWidget {
 }
 
 class _FigureLibraryState extends State<_FigureLibrary> {
-  bool _loading = true;
   List<ProjectMeta> _projects = [];
   List<ProjectGroup> _groups = [];
+
+  /// Currently opened group key, or null for the root group list.
+  /// Keys: `'basic'`, `'group:<id>'`, `'my'`, `'default'`.
+  String? _openGroup;
 
   @override
   void initState() {
@@ -60,10 +67,9 @@ class _FigureLibraryState extends State<_FigureLibrary> {
         // Predefined templates are shown in their own section below.
         _projects = projects.where((p) => p.predef != true).toList();
         _groups = groups;
-        _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      // Leave the list as-is (Basic Shape and Default are always shown).
     }
   }
 
@@ -108,135 +114,113 @@ class _FigureLibraryState extends State<_FigureLibrary> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
-    if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 24),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
     final groupIds = {for (final g in _groups) g.id};
     final ungrouped = _projects
         .where((p) => p.groupId == null || !groupIds.contains(p.groupId))
         .toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'FIGURE LIBRARY',
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-          ),
+    final List<Widget> items;
+    final open = _openGroup;
+    if (open == null) {
+      items = [
+        _groupRow(
+          palette,
+          title: 'Basic Shape',
+          icon: LucideIcons.shapes,
+          onTap: () => setState(() => _openGroup = 'basic'),
         ),
-        const SizedBox(height: 4),
-        if (_projects.isEmpty && _groups.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'No saved figures yet. Create one in the Figure tab.',
-              style: TextStyle(color: palette.textSecondary, fontSize: 12),
-            ),
-          ),
         for (final group in _groups)
-          _section(
+          _groupRow(
             palette,
             title: group.name,
             icon: LucideIcons.folder,
-            count: _projects.where((p) => p.groupId == group.id).length,
-            initiallyExpanded: true,
-            children: _projects
-                .where((p) => p.groupId == group.id)
-                .map((p) => _projectTile(p, palette))
-                .toList(),
+            onTap: () => setState(() => _openGroup = 'group:${group.id}'),
           ),
         if (ungrouped.isNotEmpty)
-          _section(
+          _groupRow(
             palette,
             title: 'My Figures',
             icon: LucideIcons.user,
-            count: ungrouped.length,
-            initiallyExpanded: true,
-            children: ungrouped.map((p) => _projectTile(p, palette)).toList(),
+            onTap: () => setState(() => _openGroup = 'my'),
           ),
-        _section(
+        _groupRow(
           palette,
-          title: 'Templates',
+          title: 'Default',
           icon: LucideIcons.sparkles,
-          count: 2,
-          initiallyExpanded: true,
-          children: [
-            _templateTile('Stickman', LucideIcons.user, palette,
-                () => _addTemplate(
-                    'Stickman', PredefinedProjects.stickmanFigureJson)),
-            _templateTile('Bounce Ball', LucideIcons.circle, palette,
-                () => _addTemplate(
-                    'Bounce Ball', PredefinedProjects.bounceFigureJson)),
-          ],
+          onTap: () => setState(() => _openGroup = 'default'),
         ),
-      ],
+      ];
+    } else if (open == 'basic') {
+      items = [
+        _templateTile('Line', LucideIcons.pencil, palette,
+            () => _addBasicSegment('line')),
+        _templateTile('Circle', LucideIcons.circle, palette,
+            () => _addBasicSegment('circle')),
+        _templateTile('Image', LucideIcons.image, palette, () {
+          widget.onClose();
+          widget.onPickImage?.call();
+        }),
+      ];
+    } else if (open == 'my') {
+      items = ungrouped.map((p) => _projectTile(p, palette)).toList();
+    } else if (open == 'default') {
+      items = [
+        _templateTile('Stickman', LucideIcons.user, palette,
+            () => _addTemplate(
+                'Stickman', PredefinedProjects.stickmanFigureJson)),
+        _templateTile('Bounce Ball', LucideIcons.circle, palette,
+            () => _addTemplate(
+                'Bounce Ball', PredefinedProjects.bounceFigureJson)),
+      ];
+    } else {
+      final gid = open.substring(6);
+      final inGroup =
+          _projects.where((p) => p.groupId == gid).toList();
+      items = inGroup.map((p) => _projectTile(p, palette)).toList();
+    }
+
+    // The panel is nothing but the list of icon+name rows.
+    return ListView(children: items);
+  }
+
+  void _addBasicSegment(String type) {
+    widget.controller.addSegment(type);
+    widget.onClose();
+  }
+
+  /// Uniform leading icon for every list row: fixed 24x24 slot with a
+  /// 20px glyph, matching the tool buttons' icon size.
+  Widget _leadingIcon(IconData icon, Color color) {
+    return SizedBox(
+      width: 24,
+      height: 24,
+      child: Icon(icon, size: 20, color: color),
     );
   }
 
-  Widget _section(
+  /// A group entry at the panel root: clicking it swaps the panel content
+  /// to the group's contents.
+  Widget _groupRow(
     AppPalette palette, {
     required String title,
     required IconData icon,
-    required int count,
-    required List<Widget> children,
-    bool initiallyExpanded = false,
+    required VoidCallback onTap,
   }) {
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        initiallyExpanded: initiallyExpanded,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 4),
-        childrenPadding: const EdgeInsets.only(left: 8, bottom: 4),
-        iconColor: kToolColor,
-        collapsedIconColor: palette.textSecondary,
-        leading: Icon(icon, size: 16, color: palette.textSecondary),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.text,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: palette.background,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(color: palette.textSecondary, fontSize: 10),
-              ),
-            ),
-          ],
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: _leadingIcon(icon, palette.textSecondary),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: palette.text,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
         ),
-        children: children.isEmpty
-            ? [
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.only(left: 8),
-                  title: Text(
-                    'No figures in this group',
-                    style:
-                        TextStyle(color: palette.textSecondary, fontSize: 12),
-                  ),
-                ),
-              ]
-            : children,
       ),
+      onTap: onTap,
     );
   }
 
@@ -244,14 +228,13 @@ class _FigureLibraryState extends State<_FigureLibrary> {
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: 8, right: 0),
-      leading: Icon(LucideIcons.user, size: 16, color: kToolColor),
+      leading: _leadingIcon(LucideIcons.user, kToolColor),
       title: Text(
         meta.name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: palette.text, fontSize: 13),
       ),
-      trailing: Icon(LucideIcons.plus, size: 16, color: kToolColor),
       onTap: () => _addProject(meta),
     );
   }
@@ -265,12 +248,11 @@ class _FigureLibraryState extends State<_FigureLibrary> {
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: 8, right: 0),
-      leading: Icon(icon, size: 16, color: kToolColor),
+      leading: _leadingIcon(icon, kToolColor),
       title: Text(
         name,
         style: TextStyle(color: palette.text, fontSize: 13),
       ),
-      trailing: Icon(LucideIcons.plus, size: 16, color: kToolColor),
       onTap: onTap,
     );
   }

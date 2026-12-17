@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,10 +12,60 @@ import 'features/project_management/screens/main_menu_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Follow the device's orientation automatically; never force landscape.
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   final app = await AppController.load();
   runApp(IdAnimateApp(app: app));
+}
+
+String? _lastSystemUiKey;
+
+/// Applies the orientation-dependent system UI:
+/// - Portrait: system bars (clock/battery/status + navigation) stay
+///   visible with a solid background following the theme
+///   (`palette.background`). Edge-to-edge is kept so existing layout
+///   insets are unchanged; the opaque bar colours are set here and the
+///   solid strips drawn by [IdAnimateApp]'s builder guarantee the themed
+///   colour behind the bars even on platforms that force transparent
+///   system bars (Android 15+), so app/editor content never bleeds
+///   through to the top/bottom system areas.
+/// - Landscape: the whole system UI is hidden (immersive-sticky), so
+///   the status/navigation bars, clock and battery do not show.
+void _scheduleSystemChromeUi(Brightness brightness, Orientation orientation) {
+  final key = '${orientation.name}:${brightness.name}';
+  if (_lastSystemUiKey == key) return;
+  _lastSystemUiKey = key;
+  final palette = brightness == Brightness.dark
+      ? AppPalette.dark
+      : AppPalette.light;
+  final isDark = brightness == Brightness.dark;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(() async {
+      try {
+        if (orientation == Orientation.landscape) {
+          await SystemChrome.setEnabledSystemUIMode(
+            SystemUiMode.immersiveSticky,
+          );
+        } else {
+          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+          SystemChrome.setSystemUIOverlayStyle(
+            SystemUiOverlayStyle(
+              statusBarColor: palette.background,
+              statusBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+              systemNavigationBarColor: palette.background,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              systemNavigationBarDividerColor: Colors.transparent,
+            ),
+          );
+        }
+      } catch (_) {
+        // Channel unavailable (web/tests): drawn strips still apply.
+      }
+    }());
+  });
 }
 
 class IdAnimateApp extends StatelessWidget {
@@ -34,11 +86,50 @@ class IdAnimateApp extends StatelessWidget {
           themeMode: themeMode == 'light'
               ? ThemeMode.light
               : themeMode == 'dark'
-                  ? ThemeMode.dark
-                  : ThemeMode.system,
+              ? ThemeMode.dark
+              : ThemeMode.system,
           theme: buildAppTheme(Brightness.light),
           darkTheme: buildAppTheme(Brightness.dark),
           home: Root(app: app, brightness: brightness),
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            final themeBrightness = Theme.of(context).brightness;
+            _scheduleSystemChromeUi(themeBrightness, media.orientation);
+            final palette = Theme.of(context).appColors;
+            final isPortrait = media.orientation == Orientation.portrait;
+            return Stack(
+              children: [
+                ?child,
+                // Solid themed strips behind the system bars (portrait
+                // only). They cover exactly the status/navigation inset
+                // areas — e.g. in the editor the canvas background no
+                // longer shows through behind the clock/battery bar.
+                // Landscape hides the system UI entirely, so no strips.
+                if (isPortrait && media.padding.top > 0)
+                  Positioned(
+                    key: const ValueKey('systemBarTopBg'),
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: media.padding.top,
+                    child: IgnorePointer(
+                      child: ColoredBox(color: palette.background),
+                    ),
+                  ),
+                if (isPortrait && media.padding.bottom > 0)
+                  Positioned(
+                    key: const ValueKey('systemBarBottomBg'),
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: media.padding.bottom,
+                    child: IgnorePointer(
+                      child: ColoredBox(color: palette.background),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
