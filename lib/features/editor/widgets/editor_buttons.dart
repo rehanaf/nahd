@@ -144,17 +144,25 @@ class SideToolPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = Theme.of(context).appColors;
     final divider = BorderSide(color: palette.border);
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        // Same solid colour as OverlayCapsule.
-        color: palette.background,
-        border: Border(
-          left: borderRight ? BorderSide.none : divider,
-          right: borderRight ? divider : BorderSide.none,
+    // The Material ancestor matters: ListTile/InkWell inside the panel
+    // paint their hover/splash ink on the nearest Material. Without it
+    // they bind to the far-away route Material and the splash is hidden
+    // behind this panel's opaque background (this is why the Drawer
+    // menu list shows hover effects — Drawer supplies its own Material —
+    // while the plain-Container side panel did not). Same solid colour
+    // as OverlayCapsule.
+    return Material(
+      color: palette.background,
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          border: Border(
+            left: borderRight ? BorderSide.none : divider,
+            right: borderRight ? divider : BorderSide.none,
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

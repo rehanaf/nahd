@@ -104,10 +104,7 @@ class _FigureLibraryState extends State<_FigureLibrary> {
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-      ),
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
   }
 
@@ -152,10 +149,18 @@ class _FigureLibraryState extends State<_FigureLibrary> {
       ];
     } else if (open == 'basic') {
       items = [
-        _templateTile('Line', LucideIcons.pencil, palette,
-            () => _addBasicSegment('line')),
-        _templateTile('Circle', LucideIcons.circle, palette,
-            () => _addBasicSegment('circle')),
+        _templateTile(
+          'Line',
+          LucideIcons.pencil,
+          palette,
+          () => _addBasicSegment('line'),
+        ),
+        _templateTile(
+          'Circle',
+          LucideIcons.circle,
+          palette,
+          () => _addBasicSegment('circle'),
+        ),
         _templateTile('Image', LucideIcons.image, palette, () {
           widget.onClose();
           widget.onPickImage?.call();
@@ -165,17 +170,23 @@ class _FigureLibraryState extends State<_FigureLibrary> {
       items = ungrouped.map((p) => _projectTile(p, palette)).toList();
     } else if (open == 'default') {
       items = [
-        _templateTile('Stickman', LucideIcons.user, palette,
-            () => _addTemplate(
-                'Stickman', PredefinedProjects.stickmanFigureJson)),
-        _templateTile('Bounce Ball', LucideIcons.circle, palette,
-            () => _addTemplate(
-                'Bounce Ball', PredefinedProjects.bounceFigureJson)),
+        _templateTile(
+          'Stickman',
+          LucideIcons.user,
+          palette,
+          () => _addTemplate('Stickman', PredefinedProjects.stickmanFigureJson),
+        ),
+        _templateTile(
+          'Bounce Ball',
+          LucideIcons.circle,
+          palette,
+          () =>
+              _addTemplate('Bounce Ball', PredefinedProjects.bounceFigureJson),
+        ),
       ];
     } else {
       final gid = open.substring(6);
-      final inGroup =
-          _projects.where((p) => p.groupId == gid).toList();
+      final inGroup = _projects.where((p) => p.groupId == gid).toList();
       items = inGroup.map((p) => _projectTile(p, palette)).toList();
     }
 
@@ -208,6 +219,7 @@ class _FigureLibraryState extends State<_FigureLibrary> {
   }) {
     return ListTile(
       dense: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       leading: _leadingIcon(icon, palette.textSecondary),
       title: Text(
@@ -227,6 +239,7 @@ class _FigureLibraryState extends State<_FigureLibrary> {
   Widget _projectTile(ProjectMeta meta, AppPalette palette) {
     return ListTile(
       dense: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.only(left: 8, right: 0),
       leading: _leadingIcon(LucideIcons.user, kToolColor),
       title: Text(
@@ -247,18 +260,14 @@ class _FigureLibraryState extends State<_FigureLibrary> {
   ) {
     return ListTile(
       dense: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.only(left: 8, right: 0),
       leading: _leadingIcon(icon, kToolColor),
-      title: Text(
-        name,
-        style: TextStyle(color: palette.text, fontSize: 13),
-      ),
+      title: Text(name, style: TextStyle(color: palette.text, fontSize: 13)),
       onTap: onTap,
     );
   }
 }
-
-
 
 /// Bottom sheet for the pose / template library: save the current figure as a
 /// named pose, apply a saved pose to the rig, rename and delete entries.

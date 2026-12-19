@@ -586,7 +586,7 @@ class _EditorScreenState extends State<EditorScreen> {
       height: maxHeight,
       child: SideToolPanel(
         padding: EdgeInsets.only(
-          top: 56 + pad.top,
+          top: 4 + pad.top,
           bottom: 4 + pad.bottom,
           left: 4,
           right: 4,
@@ -749,8 +749,6 @@ class _EditorScreenState extends State<EditorScreen> {
           // active tab's sub-tools. (There is no right sidebar anymore:
           // its tools live in the Panels group on this left sidebar.)
           // Full-height; top padding is just the status-bar/notch inset.
-          // (The Add Figure panel keeps extra top clearance because its
-          // width overlaps the centered floating tool capsule.)
           Positioned(
             top: 0,
             bottom: 0,
